@@ -4,8 +4,17 @@ const economyCards = ['chess_char_3_16_a', 'chess_char_2_17_a', 'chess_char_2_07
 const benchTraits = ['chess_char_2_07_a', 'chess_char_1_11_a', 'chess_char_2_23_a'];
 const closeSupport = ['chess_char_5_06_a', 'chess_char_5_08_a', 'chess_char_5_26_a', 'chess_char_5_20_a'];
 const deputCards = ['chess_char_1_11_a', 'chess_char_2_23_a', 'chess_char_2_24_a', 'chess_char_3_19_a'];
+const warfarin = 'chess_char_4_26_a';
 const offsets = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
-export const positionSupport = new Set([...closeSupport, 'chess_char_3_16_a', 'chess_char_2_17_a']);
+export const positionSupport = new Set([...closeSupport, warfarin, 'chess_char_3_16_a', 'chess_char_2_17_a']);
+
+export function shortSkill(data, player, id) {
+  const record = data.chess(id);
+  const index = record ? player.loadoutFor(record)?.skillIndex : null;
+  const skill = record?.skills?.find(item => item.index === index) ?? record?.skill;
+  if (!skill || skill.skillType === 'PASSIVE' || !(skill.spCost > 0)) return 0;
+  return Math.max(0, 14 - skill.spCost - Math.max(0, skill.duration ?? 0) / 2);
+}
 
 export function supportGoals(match, player, data, plan, build) {
   const remaining = Math.max(0, data.bossRound - match.round);
@@ -31,6 +40,10 @@ export function supportGoals(match, player, data, plan, build) {
     if (remaining >= 3 && player.shop.level >= 4 && (build !== 'mech' || player.bonds.indomShip?.tier >= 2)) {
       extra.push(...closeSupport.filter(base => base !== 'chess_char_5_08_a' ||
         held.size > 0 && [...held.values()].some(piece => data.chess(piece.id)?.bonds?.includes('skillfulShip'))));
+    }
+    if (player.shop.level >= 4 && [...held.values()].some(piece =>
+      shortSkill(data, player, piece.id) >= 4 && data.chess(piece.id)?.bonds.some(id => player.bonds[id]?.active))) {
+      extra.push(warfarin);
     }
     for (const base of benchTraits) {
       if (held.has(base)) keep.push(held.get(base).id);
@@ -103,6 +116,10 @@ export function supportPositionValue(poses, paths, bonds, plan) {
     }
     if (unit.base === 'chess_char_5_26_a' && relevant(front)) {
       value += Math.min(22, cap(front) * 1.5);
+    }
+    if (unit.base === warfarin && relevant(front) && front.cadence > 0) {
+      const contact = paths.some(tile => front.cover?.has(tile)) ? 1 : 0.3;
+      value += contact * relevant(front) * front.cadence * (unit.rec.isGolden ? 3.2 : 2);
     }
     if (unit.base === 'chess_char_5_08_a' && ['skillfulShip', 'kjeragShip'].every(id => front?.bonds.includes(id))) {
       value += Math.min(19, cap(front)) * relevant(front);

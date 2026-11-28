@@ -3,7 +3,7 @@ import { basePositionClass, canPlace, legalTiles, parseKey, placeClass, tileKey 
 import { computeBonds, pieceBonds } from './bondsMeta.js';
 import { checkLoadout } from '../../shared/protocol.js';
 import { buildTargets, indomRedeployChance, lineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
-import { economyBonds, positionSupport, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
+import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
 
 const iron = 'chess_char_5_22_a';
 const gravel = 'chess_char_2_06_a';
@@ -194,6 +194,7 @@ export function* formationCandidates(match, player, chosen, baseline) {
     const traits = allTraits.filter(trait => [enemyDown, skillStart].includes(trait.key));
     return { uid: piece.uid, rec, cls, tiles, ranges, base: data.baseIdOf(piece.id), bonds: memberships,
       traits, layerBonds: player._regulationLayerBonds, air: !!rec.canHitFly,
+      cadence: shortSkill(data, player, piece.id),
       capacity: Math.max(0, ...allTraits.filter(trait => trait.bonds.some(id => bonds[id]?.active)).map(trait => trait.limit)),
       scopes: (piece.items ?? []).filter(item => scopeIds.has(item.id)).length, ranged: basePositionClass(rec) === 'ranged',
       ground: basePositionClass(rec) === 'melee' };

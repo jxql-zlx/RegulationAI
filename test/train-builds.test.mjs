@@ -58,3 +58,17 @@ test('空弦 values a relevant ally in front and 佩佩 values a relevant ally b
   assert.ok(supportPositionValue(poses, near, bonds, right) > supportPositionValue(poses, near, bonds, left));
   assert.ok(supportPositionValue(poses, near, bonds, right) > supportPositionValue(poses, ['12,9'], bonds, right));
 });
+
+test('华法琳 favors a quick skill on a relevant ally in front that reaches the wave', () => {
+  const info = { layerBonds: new Set(['arcaneShip']), bonds: ['arcaneShip'] };
+  const warfarin = { ...info, uid: 1, base: 'chess_char_4_26_a', tile: '10,4', at: [10, 4], rec: {} };
+  const recipient = { ...info, uid: 2, base: 'chess_char_4_18_a', tile: '10,5', at: [10, 5],
+    cadence: 6, cover: new Set(['10,7']) };
+  const bonds = { arcaneShip: { active: true } };
+  const facing = { dirOf: () => 'RIGHT' };
+  const backwards = { dirOf: () => 'LEFT' };
+  const score = supportPositionValue([warfarin, recipient], ['10,7'], bonds, facing);
+  assert.ok(score > supportPositionValue([warfarin, recipient], ['10,7'], bonds, backwards));
+  assert.ok(score > supportPositionValue([warfarin, { ...recipient, cadence: 0 }], ['10,7'], bonds, facing));
+  assert.ok(score > supportPositionValue([warfarin, recipient], ['11,9'], bonds, facing));
+});

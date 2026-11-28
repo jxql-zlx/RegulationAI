@@ -50,8 +50,9 @@ node cli.mjs play --profile dachou-model --model results/dachou-58000/model.json
 node cli.mjs train-builds --from-seed 58000 --seed 64000 --stall 15
 node cli.mjs train-builds --from-builds 64000 --seed 67000 --stall 15
 node cli.mjs train-builds --from-builds 69000 --seed 71000 --stall 15
-node cli.mjs train-builds --seed 71000 --stall 15 --resume
-node cli.mjs play --profile encore-lane --model results/builds-71000/encore-lane/model.json --level 10 --seed 72000
+node cli.mjs train-builds --from-builds 71000 --seed 73000 --stall 15
+node cli.mjs train-builds --seed 73000 --stall 15 --resume
+node cli.mjs play --profile encore-lane --model results/builds-73000/encore-lane/model.json --level 10 --seed 74000
 ```
 
 大丑、复奏精灵奥、大变奥精聚各有一套 531 参数模型、三种运营节奏和独立难度进度。训练会保留自然抽出的禁用盟约，检查点会按局记录地图、领袖、胜负、难度、隐藏奖励和逐回合盟约叠层。复奏的三个节奏都从第 2 回合起把二本纳入目标。每条线前三场新对局轮流试三种节奏，之后由网络选择，并间隔探索。
@@ -59,6 +60,8 @@ node cli.mjs play --profile encore-lane --model results/builds-71000/encore-lane
 复奏优先凑三精准、两灵巧和三奥术。三精准覆盖远程干员，医疗干员的攻击力也会提升。阵型候选兼顾灵巧范围、狙击镜距离、叠层特质和领袖行进路线。大丑开出三不屈时会预演让砾进入攻击范围的站位，并尽量保护其余队友。每回合记录结算前站位和大丑实战中的技能、友方击倒、再部署与实际收到的技力。
 
 普通波按地图、来怪路径、数量和飞行单位生成预演站位。黑键优先覆盖队友共同击杀的区段，霍尔海雅带一技能。空弦、佩佩、凛御银灰、阿米娅和 Mon3tr 按相对位置和潜在叠层收益争取上场。远见和奇迹可以从整备区凑人数，助力只按上阵干员计数。领袖回合的候选阵型优先考虑接敌、存活和领袖伤害。战报里的技能和叠层事件取自正式战斗。
+
+华法琳在开战时把开技能叠层特性给正前一格。候选站位优先让她面向能频繁开技能、又覆盖本波来怪路线的核心干员。
 
 固定地图、难度、种子和运营节奏时，可以将环境变量 `REGULATION_SUPPORT` 设为 `0` 做整局对照。结果同时比较胜负、进入的回合和核心盟约存量。
 
