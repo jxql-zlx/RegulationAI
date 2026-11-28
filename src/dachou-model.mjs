@@ -28,7 +28,7 @@ export function initialModel(seed = 42) {
     return state / 4294967296 * 0.2 - 0.1;
   };
   return {
-    format: 'dachou-mlp-v3',
+    format: 'dachou-mlp-v4',
     hidden: Array.from({ length: hiddenCount }, () => Array.from({ length: inputCount + 1 }, random)),
     output: Array.from({ length: routes.length }, () => Array.from({ length: hiddenCount + 1 }, random)),
   };
@@ -37,7 +37,7 @@ export function initialModel(seed = 42) {
 export function validModel(model) {
   const matrix = (weights, rows, cols) => Array.isArray(weights) && weights.length === rows &&
     weights.every(row => Array.isArray(row) && row.length === cols && row.every(Number.isFinite));
-  return model?.format === 'dachou-mlp-v3' && matrix(model.hidden, hiddenCount, inputCount + 1) &&
+  return model?.format === 'dachou-mlp-v4' && matrix(model.hidden, hiddenCount, inputCount + 1) &&
     matrix(model.output, routes.length, hiddenCount + 1);
 }
 

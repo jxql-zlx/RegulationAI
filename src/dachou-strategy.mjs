@@ -59,16 +59,16 @@ function updatePlan(match, player, route) {
 
 function updateAlternative(match, player, route) {
   const encore = route === 3;
-  const early = encore && match.round <= 4;
   const priorities = encore ? [['skillfulShip', 5], ['preciShip', 5], ['arcaneShip', 5]] :
     [['lethaniaShip', 5], ['arcaneShip', 5], ['preciShip', 4], ['docShip', 4]];
   const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
   const buy = encore ? ['chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, 'chess_char_2_11_a', ho, 'chess_char_5_06_a'] :
     ['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a', 'chess_char_3_01_a', greyy, ho, 'chess_char_6_08_a'];
+  const encoreLevel = match.round >= 10 ? 5 : match.round >= 7 ? 4 : match.round >= 5 ? 3 : match.round >= 2 ? 2 : 1;
+  const otherLevel = Math.min(5, 2 + Math.max(0, Math.floor((match.round - 3) / 2)));
   const plan = {
     bonds, buy,
-    economy: early ? { level: 1, holdLevel: true, maxRefreshes: 6, why: '复奏一本追低阶精锐' } :
-      { level: Math.min(5, 2 + Math.max(0, Math.floor((match.round - 3) / 2))), maxRefreshes: 7, reserve: 1 },
+    economy: { level: encore ? encoreLevel : otherLevel, maxRefreshes: 7, reserve: 1 },
   };
   if (!encore) plan.items = { buy: drums, equip: [morph, ...drums].map(id => ({ id, target: ho })) };
   player._botSelf = { round: match.round, plan };

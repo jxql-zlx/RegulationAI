@@ -31,15 +31,15 @@ node cli.mjs tune --level 20 --games 12 --seed 17000 --jobs 4 --candidates stead
 ## 大丑与备选打法的模型
 
 ```powershell
-node cli.mjs train-dachou --level 1 --seed 56000 --games 12
-node cli.mjs train-dachou --seed 56000 --games 12 --resume
-node cli.mjs play --profile dachou-model --model results/dachou-56000/model.json --level 1 --seed 57000 --trace
+node cli.mjs train-dachou --level 1 --seed 58000 --games 12
+node cli.mjs train-dachou --seed 58000 --games 12 --resume
+node cli.mjs play --profile dachou-model --model results/dachou-58000/model.json --level 1 --seed 59000 --trace
 ```
 
 训练使用 29 个开局特征、16 个隐藏单元和 5 个输出，共 565 个可训练参数。输入包含展示的战场、领袖、难度和九种相关盟约的禁用状态。每一步用同一局面比较三个灵巧狙击镜大丑的运营节奏、复奏精灵奥和大变奥精聚。模型用真实模拟回报更新权重，开局选阵后的操作由对应策略执行。
 
 - 灵巧狙击镜大丑用森蚺开局，优先灵巧、砾、承曦格雷伊和简易通讯机。承曦格雷伊普通形态获得时给一件精准狙击镜，精锐形态给两件。镜子优先交给暴躁铁皮。
-- 复奏精灵奥前四回合压一本，抓低阶精锐与精准、灵巧、奥术组件。
+- 复奏精灵奥用额外晋升奖励抓精准、灵巧、奥术组件，使用正常升店节奏。第 2、5、7、10 回合分别把调度目标提到 2、3、4、5 级。
 - 大变按奥精聚莱塔尼亚实现，优先给霍尔海雅配莱塔尼亚小鼓与变形同构体。
 
 前三局主练大丑，随后模型按开局信息选阵。复奏保留给精准、灵巧、奥术可用的局，大变奥精聚要求莱塔尼亚、奥术、精准、聚合可用。每步五次模拟中，只有选中路线的胜负计入三连胜升一级、两连败降一级的进度，最低规程 1，最高规程 20。进入隐藏关加 0.35，其他情况的隐藏奖励为零。训练报告按局保存禁用盟约、各路线输赢和难度变化。`--resume` 从本地检查点读回级别、连胜连败和权重。打法参考 [白樱一图流合集](https://www.bilibili.com/video/BV1BTWH6nEXK/) 与 [森蚺砾机实战解析](https://www.bilibili.com/video/BV1X3WK6aE7u/)。
