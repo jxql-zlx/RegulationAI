@@ -6,7 +6,8 @@ import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, validModel } from './dachou-model.mjs';
-import { endDachou, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
+import { buildForRoute, endDachou, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
+import { buildTargets } from './formation-rules.mjs';
 
 const regulation = 'act3autochess@V3_1';
 const profileName = process.env.REGULATION_AI_PROFILE || 'draft';
@@ -77,8 +78,9 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       routeByPlayer.set(player, route);
       if (openingDir) {
         const banned = disabled.map(id => ({ id, name: data.bond(id)?.name || id }));
+        const possible = Object.keys(buildTargets[buildForRoute(route)]).filter(id => match.bondPlayable(id));
         writeFileSync(join(openingDir, `${match.seed}.json`), JSON.stringify({ level, seed: match.seed,
-          stageId: match.stageId, bossId: match.bossId, disabled, banned, input, route: picked }));
+          stageId: match.stageId, bossId: match.bossId, disabled, banned, possible, input, route: picked }));
       }
       return selectOpening(match, player, route, botPickBand);
     }

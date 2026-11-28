@@ -20,7 +20,28 @@ function trainOne(model, example, variants) {
   fit(model, example.input, target);
 }
 
-export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed }) {
+function formationReward(result, bonds) {
+  if (!bonds.length) return 0;
+  const pid = result.players[0]?.pid;
+  let points = 0;
+  for (const { round, players } of result.roundLayers ?? []) {
+    if (round > result.bossRound) continue;
+    const row = players[pid];
+    if (!row) continue;
+    for (const id of bonds) {
+      const tier = ['skillfulShip', 'lethaniaShip'].includes(id) ? 1 : 2;
+      if ((row.activeTiers?.[id] ?? 0) < tier) continue;
+      const targetLayers = id === 'skillfulShip' ? 40 : id === 'indomShip' ? 205 : 100;
+      points += 0.5 + 0.5 * Math.min(1, ((row.totals?.[id] ?? 0) + (row.temporary?.[id] ?? 0)) / targetLayers);
+    }
+  }
+  return 0.16 * points / (bonds.length * result.bossRound);
+}
+
+export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed, fromBuilds }) {
+  if (fromBuilds === seed || (fromSeed !== undefined && fromBuilds !== undefined)) {
+    throw new Error('续训需使用新种子，并且只指定一个来源。');
+  }
   const folder = join(results, `builds-${seed}`);
   mkdirSync(folder, { recursive: true });
   const prior = fromSeed === undefined ? null : read(join(results, `dachou-${fromSeed}`, 'training.json'));
@@ -30,11 +51,18 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     const checkpoint = join(dir, 'checkpoint.json');
     const modelFile = join(dir, 'model.json');
     const old = existsSync(checkpoint) ? read(checkpoint) : null;
+    const parent = !old && fromBuilds !== undefined ?
+      read(join(results, `builds-${fromBuilds}`, profile, 'checkpoint.json')) : null;
     if (old && !resume) throw new Error(`${profile} 已有训练记录，请用 --resume。`);
     if (old && (old.limit !== limit || !validModel(old.model, variants.length))) throw new Error(`${profile} 检查点与本次设置不一致。`);
-    const model = old?.model ?? initialModel(seed, variants.length);
-    const history = old?.history ?? [];
-    let state = old?.state ?? { level: prior?.startLevel ?? level, wins: 0, losses: 0, best: 0, stale: 0, status: 'running' };
+    if (parent && (parent.profile !== profile || !validModel(parent.model, variants.length))) {
+      throw new Error(`${profile} 的来源检查点与当前策略不一致。`);
+    }
+    const model = old?.model ?? parent?.model ?? initialModel(seed, variants.length);
+    const history = old?.history ?? parent?.history.map(record => ({ ...record, inherited: true })) ?? [];
+    let state = old?.state ?? (parent ?
+      { ...parent.state, stale: 0, status: parent.state.best === 20 ? 'cleared' : 'running' } :
+      { level: prior?.startLevel ?? level, wins: 0, losses: 0, best: 0, stale: 0, status: 'running' });
     if (!old && prior) {
       for (const item of prior.steps) {
         const result = item.alternatives.find(x => x.profile === variants[0]);
@@ -46,7 +74,8 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
         trainOne(model, record, variants);
       }
     }
-    const save = () => writeAtomically(checkpoint, JSON.stringify({ profile, seed, limit, state, model, history }));
+    const source = old?.fromBuilds ?? fromBuilds;
+    const save = () => writeAtomically(checkpoint, JSON.stringify({ profile, seed, limit, fromBuilds: source, state, model, history }));
     save();
     console.log(JSON.stringify({ profile, event: 'start', matches: history.length, ...state }));
     for (let i = 0; state.status === 'running' && (games == null || i < games); i++) {
@@ -71,10 +100,11 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
       if (!variants.includes(opening.route) || opening.seed !== matchSeed || opening.level !== state.level ||
           opening.stageId !== result.stageId || opening.bossId !== result.bossId) throw new Error(`${profile} 出现不一致的对局记录。`);
       const next = advanceLane(state, result, limit);
+      const formationBonus = formationReward(result, opening.possible);
       const record = { seed: matchSeed, level: state.level, stageId: result.stageId, bossId: result.bossId, input: opening.input,
-        banned: opening.banned, route: opening.route, strategy: result.players[0]?.band,
+        banned: opening.banned, possible: opening.possible, route: opening.route, strategy: result.players[0]?.band,
         victory: result.victory, lp: result.lpLeft, rounds: result.roundsPassed, hidden: result.hidden, hiddenBonus: hiddenBonus(result),
-        reward: matchReward(result), roundLayers: result.roundLayers, next };
+        formationBonus, reward: matchReward(result) + formationBonus, roundLayers: result.roundLayers, next };
       history.push(record);
       for (let epoch = 0; epoch < 4; epoch++) {
         for (const example of history.slice(-24)) trainOne(model, example, variants);

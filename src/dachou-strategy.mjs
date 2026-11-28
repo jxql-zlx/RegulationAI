@@ -1,7 +1,9 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, LayoutPlan, rangeRec, rangeTiles } from './bot.js';
 import { canPlace, parseKey, placeClass } from './board.js';
+import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
 
 export const mechBand = 'band_mech';
+const revised = process.env.REGULATION_FORMATIONS !== '0';
 const iron = 'chess_char_5_22_a';
 const gravel = 'chess_char_2_06_a';
 const phones = ['chess_item_2_06_e_a', 'chess_item_2_06_e_b'];
@@ -21,6 +23,7 @@ function findUnit(data, player, base) {
 
 export const openingBand = route => route < 3 ? mechBand :
   [3, 5, 6].includes(route) ? 'band_bonus' : 'band_damaztic';
+export const buildForRoute = route => route < 3 ? 'mech' : openingBand(route) === 'band_bonus' ? 'encore' : 'shapeshifter';
 
 export function selectOpening(match, player, route, fallback) {
   const data = player.gd || match.gd;
@@ -119,7 +122,7 @@ function* gravelCandidates(match, player, pieces, plans) {
   const isBase = (piece, id) => piece.kind === 'chess' && data.baseIdOf(piece.id) === id;
   const mech = pieces.find(piece => isBase(piece, iron));
   const bait = pieces.find(piece => isBase(piece, gravel));
-  if (!mech || !bait || !player.bonds.indomShip?.active || !normal.length) return normal;
+  if (revised || !mech || !bait || !player.bonds.indomShip?.active || !normal.length) return normal;
   const base = normal[0];
   if (!base.has(mech.uid) || !base.has(bait.uid)) return normal;
   const [r, c] = parseKey(base.get(mech.uid));
@@ -144,12 +147,14 @@ function* gravelCandidates(match, player, pieces, plans) {
 const prep = createBotPrepSteps({
   buyLoopSteps: phoneLoop,
   arrangeSteps: (match, player, options) => arrangeSteps(match, player,
-    { ...options, candidatePlans: gravelCandidates, adaptive: match.botRehearsal > 1 }),
+    { ...options, candidatePlans: gravelCandidates, finalCandidates: revised ? formationCandidates : null,
+      adaptive: match.botRehearsal > 1 }),
 });
 
 export function* startDachou(match, player, options, route) {
   if (!player.alive || player.ready) return null;
   updatePlan(match, player, route);
+  if (revised) applyFormationGoals(match, player, buildForRoute(route));
   player.autoPickCommands();
   botUseCommand(match, player);
   return yield* prep.prepBegin(match, player, options);

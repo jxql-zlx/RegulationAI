@@ -25,7 +25,7 @@ const { positionals, values } = parseArgs({
     host: { type: 'string' }, level: { type: 'string' }, seed: { type: 'string' }, games: { type: 'string' },
     jobs: { type: 'string' }, profile: { type: 'string' }, candidates: { type: 'string' },
     port: { type: 'string' }, trace: { type: 'boolean' }, resume: { type: 'boolean' }, model: { type: 'string' },
-    'from-seed': { type: 'string' }, stall: { type: 'string' }, help: { type: 'boolean' },
+    'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, stall: { type: 'string' }, help: { type: 'boolean' },
   },
 });
 const command = positionals[0];
@@ -141,7 +141,7 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N] [--stall N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--stall N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
@@ -165,8 +165,9 @@ async function main() {
   installLayerTrace(host);
   if (command === 'train-builds') {
     const fromSeed = values['from-seed'] === undefined ? undefined : integer('from-seed', 0, 1, 2 ** 31 - 100_000);
+    const fromBuilds = values['from-builds'] === undefined ? undefined : integer('from-builds', 0, 1, 2 ** 31 - 100_000);
     const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games,
-      limit: integer('stall', 15, 1, 1000), fromSeed, results: resultFolder, run: benchmark, resume: values.resume });
+      limit: integer('stall', 15, 1, 1000), fromSeed, fromBuilds, results: resultFolder, run: benchmark, resume: values.resume });
     console.log(JSON.stringify(training));
     return;
   }

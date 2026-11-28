@@ -42,14 +42,44 @@ export function installStrategy(host) {
   const registry = join(match, 'botStrategies.js');
   const original = readFileSync(registry, 'utf8');
   const registered = registerStrategy(original);
-  for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs', 'dachou-strategy.mjs']) {
+  for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
+    'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
-    const destination = join(match, name);
-    if (!existsSync(destination) || !content.equals(readFileSync(destination))) {
-      writeAtomically(destination, content);
-    }
+    installFile(join(match, name), content);
   }
+  const bot = join(match, 'bot.js');
+  installFile(bot, Buffer.from(registerFormation(readFileSync(bot, 'utf8'))));
   if (registered !== original) writeAtomically(registry, registered);
+}
+
+export function registerFormation(source) {
+  const patches = [
+    ['const main = planMain(m, ps) ?? bandMain(m, ps);',
+      'const main = ps._regulationFocus ?? planMain(m, ps) ?? bandMain(m, ps);'],
+    [/  let v = 0;(?=\r?\n  for \(const p of set\) v \+= unitBase\(m, p, ctx\);)/,
+      '  let v = ps._regulationLineupBonus?.(bonds, set) ?? 0;'],
+    ['candidatePlans = null, adaptive = false } = {}) {',
+      'candidatePlans = null, adaptive = false, finalCandidates = null } = {}) {'],
+    ['function positionValue(m, ps, view, W, final, dm = null) {', [
+      'export function regulationPositionValue(m, ps, plan, pieces, weight) {',
+      '  return positionValue(m, ps, planView(plan, pieces), weight, !m.wave);',
+      '}',
+      'function positionValue(m, ps, view, W, final, dm = null) {',
+    ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+    ['  if ((defer || adaptive) && plans.length > 1) {', [
+      '  if (final && finalCandidates && m.botRehearsal > 0 && plans.length) {',
+      '    const proposed = yield* finalCandidates(m, ps, chosen, plans[0]);',
+      '    plans = distinctPlans([plans[0], ...proposed, ...plans.slice(1)]);',
+      '  }',
+      '  if ((defer || adaptive) && plans.length > 1) {',
+    ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+  ];
+  for (const [anchor, replacement] of patches) {
+    if (source.includes(replacement)) continue;
+    if (source.split(anchor).length !== 2) throw new Error('模拟器站位接口与 v0.4.0 不匹配。');
+    source = source.replace(anchor, replacement);
+  }
+  return source;
 }
 
 export function installLayerTrace(host) {

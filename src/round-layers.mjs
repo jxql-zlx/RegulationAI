@@ -17,6 +17,11 @@ export function summarizeRoundLayers(record) {
     if (!row.phase || phaseOrder[snapshot.phase] >= phaseOrder[row.phase]) {
       row.phase = snapshot.phase;
       row.totals = snapshot.layers;
+      if (snapshot.bonds) row.activeTiers = Object.fromEntries(Object.entries(snapshot.bonds)
+        .filter(([, bond]) => bond.active).map(([id, bond]) => [id, bond.tier]));
+      if (snapshot.board && snapshot.phase === 'afterEndPrep') {
+        row.board = snapshot.board.map(({ tile, id, items, direction }) => ({ tile, id, items, direction }));
+      }
     }
   }
   for (const gain of trace.gains) {
@@ -24,5 +29,10 @@ export function summarizeRoundLayers(record) {
     if (gain.add > 0) bucket[gain.bond] = (bucket[gain.bond] || 0) + gain.add;
   }
   for (const snapshot of trace.temporary) entry(snapshot.round, snapshot.pid).temporary = snapshot.layers;
+  for (const event of trace.iron ?? []) {
+    const { round, pid, ...detail } = event;
+    const row = entry(round, pid);
+    (row.iron ??= []).push(detail);
+  }
   return [...rounds].sort(([a], [b]) => a - b).map(([round, seats]) => ({ round, players: Object.fromEntries(seats) }));
 }

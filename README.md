@@ -48,13 +48,16 @@ node cli.mjs play --profile dachou-model --model results/dachou-58000/model.json
 
 ```powershell
 node cli.mjs train-builds --from-seed 58000 --seed 64000 --stall 15
-node cli.mjs train-builds --seed 64000 --stall 15 --resume
-node cli.mjs play --profile encore-lane --model results/builds-64000/encore-lane/model.json --level 5 --seed 65000
+node cli.mjs train-builds --from-builds 64000 --seed 67000 --stall 15
+node cli.mjs train-builds --seed 67000 --stall 15 --resume
+node cli.mjs play --profile encore-lane --model results/builds-67000/encore-lane/model.json --level 10 --seed 68000
 ```
 
 大丑、复奏精灵奥、大变奥精聚各有一套 531 参数模型、三种运营节奏和独立难度进度。训练会保留自然抽出的禁用盟约，检查点会按局记录地图、领袖、胜负、难度、隐藏奖励和逐回合盟约叠层。复奏的三个节奏都从第 2 回合起把二本纳入目标。每条线前三场新对局轮流试三种节奏，之后由网络选择，并间隔探索。
 
-连续 15 局未首次通关一个更高难度就停下。规程 20 首次通关记为登顶。三条线可以单独结束，整体等待所有路线走到各自终点。`--from-seed` 可以继承已保存的同打法、符合本线升降顺序的对局。省略 `--games` 会一直跑到停训条件，显式指定时会限制本次新运行的局数。
+复奏优先凑三精准、两灵巧和三奥术。三精准覆盖远程干员，医疗干员的攻击力也会提升。阵型候选兼顾灵巧范围、狙击镜距离、叠层特质和领袖行进路线。大丑开出三不屈时会预演让砾进入攻击范围的站位，并尽量保护其余队友。每回合记录结算前站位和大丑实战中的技能、友方击倒、再部署与实际收到的技力。
+
+连续 15 局未首次通关一个更高难度就停下。规程 20 首次通关记为登顶。三条线可以单独结束，整体等待所有路线走到各自终点。`--from-seed` 可以继承已保存的同打法、符合本线升降顺序的对局。`--from-builds` 继承上批各线的历史、权重、难度和连胜连败，停滞计数从零开始。省略 `--games` 会一直跑到停训条件，显式指定时会限制本次新运行的局数。
 
 ## 在完整网页模拟器使用
 
