@@ -1,0 +1,48 @@
+# 规程本地 AI
+
+用本地 CPU 自动打《明日方舟》卫戍协议「规程·序列Ⅰ」。使用 Stronghold-Protocol v0.4.0 的模拟引擎。AI 会选开局策略、采购、升级、合成、配装、布阵并开始战斗。运行对局和调参均在本地，无需账号、模型 API 或 GPU。
+
+## 开始打一局
+
+解压离线包，使用 Node.js 24。在 Windows 双击 `Play.cmd` 会让 `steady` 自动打规程 5，种子为 2。也可以在包目录执行以下命令。
+
+```powershell
+node cli.mjs play --level 20 --seed 10310 --trace
+node cli.mjs play --level 5 --games 8 --seed 2000 --jobs 4
+```
+
+`results/` 保存逐局 JSON。`--trace` 单局另存逐回合的采购、出售、刷新、升级、配装和最终站位。固定版本、难度、策略与种子可以复跑同一局。对局结算依模拟器执行，结果属于同人模拟。
+
+## 继续调参
+
+```powershell
+node cli.mjs tune --level 20 --games 8 --seed 15000 --jobs 4
+node cli.mjs tune --level 20 --games 12 --seed 17000 --jobs 4 --candidates steady,guide
+```
+
+候选和原版 AI 使用相同种子。按胜场、进入领袖战的局数、通过回合数排序，再用独立种子复测候选第一名与原版。`selected-profile.json` 保存选择和两组评测数据，下次开局自动加载。用 `--profile draft`、`balanced`、`economy`、`steady` 或 `guide` 可以复测指定策略。
+
+- `guide` 轻度偏好乌萨斯、谢拉格、伊比利亚，沿用引擎的采购与布阵。它是本次规程 20 评测选出的默认策略。
+- `steady` 前七轮优先凑开局核心盟约和保留升级资金，然后恢复引擎采购，并启用自适应站位。
+- `draft` 只修改开局抽选权重，使用自适应站位。`balanced` 和 `economy` 探索全局采购权重和升店节奏。
+
+这是用对局数据筛选规则参数的本地策略。第一批规程 20 的八个调参种子中，`economy` 和原版各胜 1 局。独立八个种子上双方都未通关，`economy` 到达领袖战 5 局，原版 6 局。第二轮在六个调参种子和六个独立种子上评测，`guide` 与原版在两组均各胜 1 局并到达领袖战 5 局。规程 5 的四局演示使用 `steady`，四局均通关。样本不足以推断稳定胜率。
+
+## 在完整网页模拟器使用
+
+离线包附带单人评测引擎。已有完整的 Stronghold-Protocol v0.4.0 源码或解压后的整合包时，可以使用其网页。具备前端资源与运行依赖的安装可直接执行第二行。
+
+```powershell
+node cli.mjs setup --host "D:\Games\Stronghold-Protocol"
+node cli.mjs serve --host "D:\Games\Stronghold-Protocol" --port 3000
+```
+
+服务仅监听本机。进入 `http://127.0.0.1:3000` 后，在同盟房间里添加 AI 席位。准备完整网页所需的美术与音频时，请使用模拟器本身的整合包或资源安装流程。[网页版 v0.4.0](https://github.com/sganggs/Stronghold-Protocol/releases/tag/v0.4.0)
+
+## 版本与打法来源
+
+同人引擎固定到 `b6d8b2ef46ed2da69585ea437c627c5fc2b4145e`，规程规则标识为 `act3autochess@V3_1`。Stronghold-RL 支持该规则的模拟训练，但公开发行权重按旧版盟约数据编码。StrongholdAssistant 的识别和推荐针对实机客户端，本项目直接使用模拟器的局面数据。[Stronghold-RL 发行说明](https://github.com/Stardust-minus/Stronghold-RL/blob/master/RELEASE.md) · [StrongholdAssistant](https://github.com/LBEILC/StrongholdAssistant#readme)
+
+开局的阵营权重参考可核对的「规程」阵容攻略与盟约数据。乌萨斯优先考虑核心成形和连杀收益，谢拉格参考冻结叠层，伊比利亚参考持续法术伤害。森空岛的公开搜索未定位到能核对正文的相关攻略。[谢拉格与乌萨斯攻略](https://github.com/mario02222227/sp-guide#readme) · [阵容攻略](https://squad-pool.com/arknights-pacts?v=l) · [规程盟约数据](https://prts.wiki/w/卫戍协议·规程/PRTS盟约记录)
+
+本项目和随附的上游引擎代码按 GPL-3.0-or-later 提供。引擎目录的 `NOTICE.md` 保留原项目的资料与素材权利说明。

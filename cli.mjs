@@ -1,0 +1,153 @@
+import { spawn } from 'node:child_process';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { chooseProfile, summarize } from './src/evaluate.mjs';
+import { installStrategy, regulationVersion, upstream, upstreamFolder, writeAtomically } from './src/install.mjs';
+import { profiles } from './src/regulation-policy.mjs';
+
+const project = fileURLToPath(new URL('.', import.meta.url));
+const runtime = join(project, 'runtime');
+const storedSelection = join(project, 'selected-profile.json');
+const resultFolder = join(project, 'results');
+const bot = 'regulation-local';
+const commands = ['setup', 'play', 'tune', 'serve'];
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    host: { type: 'string' }, level: { type: 'string' }, seed: { type: 'string' }, games: { type: 'string' },
+    jobs: { type: 'string' }, profile: { type: 'string' }, candidates: { type: 'string' },
+    port: { type: 'string' }, trace: { type: 'boolean' }, help: { type: 'boolean' },
+  },
+});
+const command = positionals[0];
+const host = resolve(values.host ?? join(runtime, upstreamFolder));
+
+function integer(key, fallback, min, max) {
+  const n = Number(values[key] ?? fallback);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`--${key} 必须介于 ${min} 和 ${max}。`);
+  return n;
+}
+
+function execute(program, args, { cwd = host, env = process.env, shell = false, quiet = false } = {}) {
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(program, args, { cwd, env, shell, stdio: quiet ? ['ignore', 'ignore', 'inherit'] : 'inherit', windowsHide: true });
+    child.on('error', reject);
+    child.on('exit', (code, signal) => code === 0 ? resolveRun() : reject(new Error(`${program} 退出 ${code ?? signal}`)));
+  });
+}
+
+function runNpm(args) {
+  return execute(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { shell: process.platform === 'win32' });
+}
+
+async function setup() {
+  if (!values.host && !existsSync(join(host, 'package.json'))) {
+    mkdirSync(runtime, { recursive: true });
+    const zip = join(runtime, 'upstream.zip');
+    const response = await fetch(upstream, { signal: AbortSignal.timeout(240_000) });
+    if (!response.ok || !response.body) throw new Error(`下载上游源码失败 HTTP ${response.status}`);
+    await pipeline(response.body, createWriteStream(zip));
+    await execute('tar', ['-xf', zip, '-C', runtime], { cwd: runtime });
+  }
+  installStrategy(host);
+  if (existsSync(join(host, 'public', 'index.html'))) {
+    await runNpm(['install', '--omit=dev', '--ignore-scripts', '--package-lock=false', '--no-audit', '--no-fund']);
+    await runNpm(['run', 'vendor']);
+  }
+  console.log(`已部署 AI 到 ${host}`);
+}
+
+function getProfile() {
+  const saved = existsSync(storedSelection) ? JSON.parse(readFileSync(storedSelection, 'utf8')).profile : 'draft';
+  const profile = values.profile ?? saved;
+  if (!Object.hasOwn(profiles, profile)) throw new Error(`没有这个策略 ${profile}。可用 ${Object.keys(profiles).join('、')}。`);
+  return profile;
+}
+
+async function benchmark({ profile, seed, games, level, label, jobs, trace = false }) {
+  if (!existsSync(join(host, 'tools', 'botbench.mjs'))) throw new Error('模拟器缺少 tools/botbench.mjs，请使用源码包。');
+  const config = `solo:mode_single_${level}`;
+  mkdirSync(resultFolder, { recursive: true });
+  const output = join(resultFolder, `${label}.json`);
+  const temporary = `${output}.${process.pid}.tmp`;
+  const traceOutput = join(resultFolder, `${label}.trace.jsonl`);
+  const traceTemporary = `${traceOutput}.${process.pid}.tmp`;
+  const strategy = profile === 'legacy' ? profile : bot;
+  const env = { ...process.env, REGULATION_AI_PROFILE: profile === 'legacy' ? 'draft' : profile,
+    REGULATION_AI_TRACE: trace ? traceTemporary : '' };
+  try {
+    await execute(process.execPath, ['tools/botbench.mjs', '--version', regulationVersion, '--configs', config,
+      '--bot', strategy, '--seed', String(seed), '--seeds', String(games), '--jobs', String(jobs), '--json', temporary, '--quiet'],
+    { env, quiet: true });
+    const records = JSON.parse(readFileSync(temporary, 'utf8'));
+    const result = summarize(records, games);
+    if (Object.keys(result).length !== 1 || !result[config] || records.some((record, index) =>
+      record.version !== regulationVersion || record.seed !== seed + index || record.botStrategy !== strategy)) {
+      throw new Error(`模拟结果未使用预期的规则、种子或策略 ${label}`);
+    }
+    if (trace) renameSync(traceTemporary, traceOutput);
+    renameSync(temporary, output);
+    console.log(JSON.stringify({ profile, seed, level, ...result[config] }));
+    return result;
+  } finally {
+    rmSync(temporary, { force: true });
+    rmSync(traceTemporary, { force: true });
+  }
+}
+
+async function tune(options) {
+  const { seed, games, level } = options;
+  const requested = values.candidates?.split(',') ?? Object.keys(profiles);
+  if (new Set(requested).size !== requested.length || requested.some(name => !Object.hasOwn(profiles, name))) {
+    throw new Error(`--candidates 请使用不重复的策略名 ${Object.keys(profiles).join('、')}。`);
+  }
+  const runId = `tune-${level}-${seed}-${games}`;
+  const candidates = {};
+  for (const profile of ['legacy', ...requested]) {
+    candidates[profile] = await benchmark({ ...options, profile, label: `${runId}-train-${profile}` });
+  }
+  const profile = chooseProfile(Object.fromEntries(requested.map(name => [name, candidates[name]])), level);
+  const holdoutSeed = seed + games + 1000;
+  const holdout = {};
+  for (const name of ['legacy', profile]) {
+    holdout[name] = await benchmark({ ...options, profile: name, seed: holdoutSeed, label: `${runId}-holdout-${name}` });
+  }
+  const report = { version: regulationVersion, level, games, seed, holdoutSeed, profile, candidates, holdout };
+  writeAtomically(storedSelection, JSON.stringify(report, null, 2) + '\n');
+  console.log(`已保存策略 ${profile}，难度 ${level}，每组 ${games} 个种子。`);
+}
+
+async function main() {
+  if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
+    console.log(`node cli.mjs <setup|play|tune|serve> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${Object.keys(profiles).join('|')}] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    if (command && !values.help) process.exitCode = 1;
+    return;
+  }
+  if (command === 'setup') return setup();
+  installStrategy(host);
+  if (command === 'serve') {
+    if (!existsSync(join(host, 'public', 'index.html'))) throw new Error('网页需要完整的模拟器源码或整合包。');
+    const port = integer('port', 3000, 1, 65535);
+    const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
+      SP_BOT_STRATEGY_SEATS: '', SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
+      REGULATION_AI_PROFILE: getProfile(), REGULATION_AI_TRACE: '' };
+    return execute(process.execPath, ['server/index.js'], { env });
+  }
+  const level = integer('level', 5, 1, 20);
+  const seed = integer('seed', 7300, 1, 2 ** 31 - 100_000);
+  const games = integer('games', command === 'tune' ? 8 : 1, 1, 1000);
+  const jobs = integer('jobs', 2, 1, 16);
+  const options = { level, seed, games, jobs };
+  if (values.trace && (command !== 'play' || games !== 1)) throw new Error('--trace 只支持 play --games 1。');
+  if (command === 'tune') return tune(options);
+  const profile = getProfile();
+  await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, label: `play-${level}-${seed}-${games}-${profile}` });
+}
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

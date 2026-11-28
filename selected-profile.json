@@ -1,0 +1,57 @@
+{
+  "version": "act3autochess@V3_1",
+  "level": 20,
+  "games": 6,
+  "seed": 9300,
+  "holdoutSeed": 10306,
+  "profile": "guide",
+  "candidates": {
+    "legacy": {
+      "solo:mode_single_20": {
+        "games": 6,
+        "wins": 1,
+        "boss": 5,
+        "rounds": 77,
+        "meanRounds": 12.83
+      }
+    },
+    "steady": {
+      "solo:mode_single_20": {
+        "games": 6,
+        "wins": 0,
+        "boss": 5,
+        "rounds": 77,
+        "meanRounds": 12.83
+      }
+    },
+    "guide": {
+      "solo:mode_single_20": {
+        "games": 6,
+        "wins": 1,
+        "boss": 5,
+        "rounds": 77,
+        "meanRounds": 12.83
+      }
+    }
+  },
+  "holdout": {
+    "legacy": {
+      "solo:mode_single_20": {
+        "games": 6,
+        "wins": 1,
+        "boss": 5,
+        "rounds": 77,
+        "meanRounds": 12.83
+      }
+    },
+    "guide": {
+      "solo:mode_single_20": {
+        "games": 6,
+        "wins": 1,
+        "boss": 5,
+        "rounds": 77,
+        "meanRounds": 12.83
+      }
+    }
+  }
+}
