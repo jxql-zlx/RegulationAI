@@ -74,7 +74,7 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
       const record = { seed: matchSeed, level: state.level, stageId: result.stageId, bossId: result.bossId, input: opening.input,
         banned: opening.banned, route: opening.route, strategy: result.players[0]?.band,
         victory: result.victory, lp: result.lpLeft, rounds: result.roundsPassed, hidden: result.hidden, hiddenBonus: hiddenBonus(result),
-        reward: matchReward(result), next };
+        reward: matchReward(result), roundLayers: result.roundLayers, next };
       history.push(record);
       for (let epoch = 0; epoch < 4; epoch++) {
         for (const example of history.slice(-24)) trainOne(model, example, variants);

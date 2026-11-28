@@ -5,7 +5,8 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chooseProfile, summarize } from './src/evaluate.mjs';
-import { installStrategy, regulationVersion, upstream, upstreamFolder, writeAtomically } from './src/install.mjs';
+import { installLayerTrace, installStrategy, layerBench, regulationVersion, upstream, upstreamFolder, writeAtomically } from './src/install.mjs';
+import { summarizeRoundLayers } from './src/round-layers.mjs';
 import { profiles } from './src/regulation-policy.mjs';
 import { dachouProfiles, needsModel } from './src/dachou-model.mjs';
 import { trainDachou } from './src/train-dachou.mjs';
@@ -92,8 +93,8 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
     REGULATION_AI_TRACE: trace ? traceTemporary : '', REGULATION_DACHOU_OPENINGS: openingDir,
     REGULATION_DACHOU_MODEL: modelPath(profile, weightsPath) };
   try {
-    await execute(process.execPath, ['tools/botbench.mjs', '--version', regulationVersion, '--configs', config,
-      '--bot', strategy, '--seed', String(seed), '--seeds', String(games), '--jobs', String(jobs), '--json', temporary, '--quiet'],
+    await execute(process.execPath, [layerBench, '--version', regulationVersion, '--configs', config,
+      '--bot', strategy, '--seed', String(seed), '--seeds', String(games), '--jobs', String(jobs), '--json', temporary, '--quiet', '--layers'],
     { env, quiet: true });
     const records = JSON.parse(readFileSync(temporary, 'utf8'));
     const result = summarize(records, games);
@@ -101,6 +102,11 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
       record.version !== regulationVersion || record.seed !== seed + index || record.botStrategy !== strategy)) {
       throw new Error(`模拟结果未使用预期的规则、种子或策略 ${label}`);
     }
+    for (const record of records) {
+      record.roundLayers = summarizeRoundLayers(record);
+      if (!trace) delete record.layerTrace;
+    }
+    writeAtomically(temporary, JSON.stringify(records));
     if (trace) renameSync(traceTemporary, traceOutput);
     renameSync(temporary, output);
     if (!returnRecords) console.log(JSON.stringify({ profile, seed, level, ...result[config] }));
@@ -156,6 +162,7 @@ async function main() {
   const jobs = integer('jobs', 2, 1, 16);
   const options = { level, seed, games, jobs };
   if (values.trace && (command !== 'play' || games !== 1)) throw new Error('--trace 只支持 play --games 1。');
+  installLayerTrace(host);
   if (command === 'train-builds') {
     const fromSeed = values['from-seed'] === undefined ? undefined : integer('from-seed', 0, 1, 2 ** 31 - 100_000);
     const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games,

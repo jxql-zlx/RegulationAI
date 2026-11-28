@@ -9,6 +9,9 @@ export const regulationVersion = 'act3autochess@V3_1';
 const importLine = "import { REGULATION_LOCAL_AI } from './regulation-local.mjs';";
 const registryTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT]);';
 const installedTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI]);';
+const originalTrace = "'./ai/layer-trace.mjs'";
+const installedTrace = "'./ai/regulation-layer-trace.mjs'";
+export const layerBench = 'tools/regulation-botbench.mjs';
 
 export function verifyHost(host) {
   const manifest = join(host, 'package.json');
@@ -47,6 +50,34 @@ export function installStrategy(host) {
     }
   }
   if (registered !== original) writeAtomically(registry, registered);
+}
+
+export function installLayerTrace(host) {
+  const bench = join(host, 'tools', 'botbench.mjs');
+  const original = readFileSync(bench, 'utf8');
+  const patched = registerLayerTrace(original);
+  const adapter = join(host, 'tools', 'ai', 'regulation-layer-trace.mjs');
+  const content = readFileSync(new URL('./regulation-layer-trace.mjs', import.meta.url));
+  installFile(adapter, content);
+  installFile(join(host, layerBench), Buffer.from(patched));
+}
+
+function installFile(path, content) {
+  const isCurrent = () => existsSync(path) && content.equals(readFileSync(path));
+  if (isCurrent()) return;
+  try {
+    writeAtomically(path, content);
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'EEXIST'].includes(error.code) || !isCurrent()) throw error;
+  }
+}
+
+export function registerLayerTrace(source) {
+  if (source.includes(installedTrace) && !source.includes(originalTrace)) return source;
+  if (source.split(originalTrace).length !== 2 || source.includes(installedTrace)) {
+    throw new Error('模拟器基准工具的叠层接口与 v0.4.0 不匹配。');
+  }
+  return source.replace(originalTrace, installedTrace);
 }
 
 export function writeAtomically(destination, content) {

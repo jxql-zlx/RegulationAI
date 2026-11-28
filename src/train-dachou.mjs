@@ -31,7 +31,7 @@ export async function trainDachou({ level, seed, games, results, run, resume }) 
       const leaks = result.rounds.reduce((sum, round) => sum + (round.players.ai_0?.leaks ?? 0), 0);
       return { opening, case: { profile, strategy: result.players[0]?.band, victory: result.victory, hidden: result.hidden,
         rounds: result.roundsPassed, lp: result.lpLeft, leaks, reward: matchReward(result), hiddenBonus: hiddenBonus(result),
-        bossDamage: bossMetric } };
+        bossDamage: bossMetric, roundLayers: result.roundLayers } };
     }));
     const opening = alternatives[0].opening;
     if (alternatives.some(x => JSON.stringify(x.opening.input) !== JSON.stringify(opening.input) ||
