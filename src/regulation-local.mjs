@@ -3,11 +3,20 @@ import { botBandWeights, botPickBand, botUseCommand, createBotPrepSteps, engineF
 import { defineBotStrategy, LEGACY_BOT } from './botStrategyContract.js';
 import { profiles, shouldUpgrade, weightedBand } from './regulation-policy.mjs';
 import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chooseRoute, dachouProfiles, openingFeatures, routeMask, routes, validModel } from './dachou-model.mjs';
+import { endDachou, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
 
 const regulation = 'act3autochess@V3_1';
 const profileName = process.env.REGULATION_AI_PROFILE || 'draft';
-if (!Object.hasOwn(profiles, profileName)) throw new Error(`Unknown REGULATION_AI_PROFILE: ${profileName}`);
-const profile = profiles[profileName];
+const dachou = dachouProfiles.includes(profileName);
+if (!dachou && !Object.hasOwn(profiles, profileName)) throw new Error(`Unknown REGULATION_AI_PROFILE: ${profileName}`);
+const profile = dachou ? profiles.guide : profiles[profileName];
+const model = profileName === 'dachou-model' ? JSON.parse(readFileSync(process.env.REGULATION_DACHOU_MODEL, 'utf8')) : null;
+if (profileName === 'dachou-model' && !validModel(model)) throw new Error('Invalid Dachou checkpoint');
+const routeByPlayer = new WeakMap();
+const openingDir = process.env.REGULATION_DACHOU_OPENINGS;
 
 function mainBond(data, player) {
   return data.bandBondIds(player.bandId).find(id => data.bond(id)?.isCore);
@@ -47,6 +56,7 @@ const policy = {
 const base = profile.legacyLayout ? LEGACY_BOT : ADAPTIVE_BOT;
 const prep = profile.shopping ? createBotPrepSteps({ arrangeSteps: adaptiveArrangeSteps }, policy) : base;
 const usesCustomShopping = match => profile.shopping && match.round <= (profile.shopThrough ?? Infinity);
+const usesDachou = player => routeByPlayer.has(player) && player.bandId === openingBand(routeByPlayer.get(player));
 
 export const REGULATION_LOCAL_AI = defineBotStrategy({
   id: 'regulation-local',
@@ -54,6 +64,19 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
   pickBand(match, player) {
     const data = player.gd || match.gd;
     if (data.config.version?.id !== regulation) return botPickBand(match, player);
+    if (dachou) {
+      const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
+      const disabled = [...(match.disabledBonds || [])].sort();
+      const input = openingFeatures(level, match.stageId, match.bossId, disabled);
+      const route = model ? chooseRoute(model, input, routeMask(disabled)) : routes.indexOf(profileName);
+      routeByPlayer.set(player, route);
+      if (openingDir) {
+        const banned = disabled.map(id => ({ id, name: data.bond(id)?.name || id }));
+        writeFileSync(join(openingDir, `${match.seed}.json`), JSON.stringify({ level, seed: match.seed,
+          stageId: match.stageId, bossId: match.bossId, disabled, banned, input, route: routes[route] }));
+      }
+      return selectOpening(match, player, route, botPickBand);
+    }
     const { forced, pairs } = botBandWeights(match, player);
     if (forced) return botPickBand(match, player);
     const eligible = pairs.filter(([id]) => !match.bandTaken(id, player.playerId));
@@ -61,6 +84,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
   },
   *prepBegin(match, player, options) {
     openRoundTrace(match, player);
+    if (usesDachou(player)) return yield* startDachou(match, player, options, routeByPlayer.get(player));
     if ((player.gd || match.gd).config.version?.id !== regulation || !usesCustomShopping(match)) {
       return yield* base.prepBegin(match, player, options);
     }
@@ -72,6 +96,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
   *prepEnd(match, player, job) {
     const active = (player.gd || match.gd).config.version?.id === regulation && usesCustomShopping(match) ? prep : base;
     try {
+      if (usesDachou(player)) return yield* endDachou(match, player, job);
       return yield* active.prepEnd(match, player, job);
     } finally {
       closeRoundTrace(match, player);

@@ -39,7 +39,7 @@ export function installStrategy(host) {
   const registry = join(match, 'botStrategies.js');
   const original = readFileSync(registry, 'utf8');
   const registered = registerStrategy(original);
-  for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs']) {
+  for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs', 'dachou-strategy.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     const destination = join(match, name);
     if (!existsSync(destination) || !content.equals(readFileSync(destination))) {

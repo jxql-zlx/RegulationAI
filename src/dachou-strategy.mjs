@@ -1,0 +1,155 @@
+import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, LayoutPlan, rangeRec, rangeTiles } from './bot.js';
+import { canPlace, parseKey, placeClass } from './board.js';
+
+export const mechBand = 'band_mech';
+const iron = 'chess_char_5_22_a';
+const gravel = 'chess_char_2_06_a';
+const phones = ['chess_item_2_06_e_a', 'chess_item_2_06_e_b'];
+const gravelGear = ['chess_item_1_05_e_a', 'chess_item_1_05_e_b', 'chess_item_2_01_e_a', 'chess_item_2_01_e_b'];
+const flags = ['chess_item_4_04_e_a', 'chess_item_4_04_e_b'];
+const scopes = ['chess_item_3_02_e_a', 'chess_item_3_02_e_b'];
+const greyy = 'chess_char_2_14_a';
+const drums = ['chess_item_4_09_e_a', 'chess_item_4_09_e_b'];
+const morph = 'chess_item_6_03_e_a';
+const ho = 'chess_char_4_18_a';
+const schedules = [[7, 5], [9, 7], [14, 9]];
+
+function findUnit(data, player, base) {
+  return player.allChess().filter(p => data.baseIdOf(p.id) === base)
+    .sort((a, b) => Number(data.isGolden(b.id)) - Number(data.isGolden(a.id)))[0];
+}
+
+export const openingBand = route => route < 3 ? mechBand : route === 3 ? 'band_bonus' : 'band_damaztic';
+
+export function selectOpening(match, player, route, fallback) {
+  const data = player.gd || match.gd;
+  const band = openingBand(route);
+  if (data.bandIds().includes(band) && !match.bandTaken(band, player.playerId)) {
+    match.rngBots();
+    return band;
+  }
+  return fallback(match, player);
+}
+
+function updatePlan(match, player, route) {
+  if (route >= 3) return updateAlternative(match, player, route);
+  const data = player.gd || match.gd;
+  const [release, refreshes] = schedules[route];
+  const mech = findUnit(data, player, iron);
+  const elite = mech && data.isGolden(mech.id);
+  const hold = match.round < release && (!elite || route === 2) && match.round < data.bossRound;
+  const priorities = [['skillfulShip', 5], ['indomShip', 5], ['kazimierzShip', 4], ['preciShip', 4], ['ursusShip', 3], ['miraShip', 2]];
+  const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
+  const openAt = elite ? Math.min(release, match.round) : release;
+  const target = Math.min(6, Math.max(2, 3 + match.round - openAt));
+  const buy = [greyy, gravel, 'chess_char_2_11_a', 'chess_char_3_26_a', 'chess_char_4_13_a'];
+  const keep = [iron, 'chess_char_5_22_b', gravel, 'chess_char_2_06_b', greyy, 'chess_char_2_14_b'];
+  const plan = {
+    bonds, buy, keep,
+    economy: hold ? { level: 2, holdLevel: true, maxRefreshes: refreshes, why: '追简易通讯机和砾' } :
+      { level: target, reserve: 1, maxRefreshes: refreshes },
+    items: {
+      buy: [...(hold ? phones : []), ...scopes, ...gravelGear, ...flags],
+      equip: [...phones.map(id => ({ id, target: iron })), ...scopes.map(id => ({ id, target: iron })), ...gravelGear.map(id => ({ id, target: gravel })),
+        ...flags.map(id => ({ id, target: iron }))],
+    },
+  };
+  player._botSelf = { round: match.round, plan };
+}
+
+function updateAlternative(match, player, route) {
+  const encore = route === 3;
+  const early = encore && match.round <= 4;
+  const priorities = encore ? [['skillfulShip', 5], ['preciShip', 5], ['arcaneShip', 5]] :
+    [['lethaniaShip', 5], ['arcaneShip', 5], ['preciShip', 4], ['docShip', 4]];
+  const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
+  const buy = encore ? ['chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, 'chess_char_2_11_a', ho, 'chess_char_5_06_a'] :
+    ['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a', 'chess_char_3_01_a', greyy, ho, 'chess_char_6_08_a'];
+  const plan = {
+    bonds, buy,
+    economy: early ? { level: 1, holdLevel: true, maxRefreshes: 6, why: '复奏一本追低阶精锐' } :
+      { level: Math.min(5, 2 + Math.max(0, Math.floor((match.round - 3) / 2))), maxRefreshes: 7, reserve: 1 },
+  };
+  if (!encore) plan.items = { buy: drums, equip: [morph, ...drums].map(id => ({ id, target: ho })) };
+  player._botSelf = { round: match.round, plan };
+}
+
+function buyTargetGear(match, player) {
+  const data = player.gd || match.gd;
+  const mech = findUnit(data, player, iron);
+  if (!mech) return;
+  const upgrades = player.shop.level === 2 && !data.isGolden(mech.id) ? phones : [];
+  const room = (mech.items?.length ?? 0) < 4;
+  const replacement = mech.items?.find(piece => !scopes.includes(piece.id));
+  let item = player.itemCards().find(piece => upgrades.includes(piece.id));
+  if (!item && (room || replacement)) item = player.itemCards().find(piece => scopes.includes(piece.id));
+  if (!item) {
+    const slot = player.shop.slots.findIndex(offer => offer && !offer.sold &&
+      (upgrades.includes(offer.id) || (scopes.includes(offer.id) && (room || replacement || player.completesItemMerge(offer.id)))));
+    if (slot < 0) {
+      if (!findUnit(data, player, greyy) || !data.isGolden(findUnit(data, player, greyy).id)) {
+        const source = player.shop.slots.findIndex(offer => offer && !offer.sold && offer.id === greyy);
+        if (source >= 0) player.buy(source);
+      }
+    } else {
+      player.buy(slot);
+    }
+    item = player.itemCards().find(piece => upgrades.includes(piece.id));
+    if (!item && (room || replacement)) item = player.itemCards().find(piece => scopes.includes(piece.id));
+  }
+  const current = findUnit(data, player, iron);
+  if (item && current) player.equip(item.uid, current.uid, scopes.includes(item.id) && !room ? replacement?.uid : null);
+}
+
+function* phoneLoop(match, player, options) {
+  buyTargetGear(match, player);
+  for (const step of buyLoopSteps(match, player, options)) {
+    buyTargetGear(match, player);
+    yield step;
+  }
+  buyTargetGear(match, player);
+}
+
+function* gravelCandidates(match, player, pieces, plans) {
+  const normal = yield* adaptiveCandidatePlansSteps(match, player, pieces, plans);
+  const data = player.gd || match.gd;
+  const isBase = (piece, id) => piece.kind === 'chess' && data.baseIdOf(piece.id) === id;
+  const mech = pieces.find(piece => isBase(piece, iron));
+  const bait = pieces.find(piece => isBase(piece, gravel));
+  if (!mech || !bait || !player.bonds.indomShip?.active || !normal.length) return normal;
+  const base = normal[0];
+  if (!base.has(mech.uid) || !base.has(bait.uid)) return normal;
+  const [r, c] = parseKey(base.get(mech.uid));
+  const rec = rangeRec(player, data.chess(mech.id));
+  const dir = base.dirOf(mech.uid);
+  const grid = rangeTiles(rec, r, c, dir);
+  if (grid.includes(base.get(bait.uid))) return normal;
+  const occupied = new Set(base.values());
+  const board = player.deployMap();
+  const place = placeClass(player, data.chess(bait.id));
+  const tile = grid.find(key => {
+    const [row, col] = parseKey(key);
+    return !occupied.has(key) && canPlace(board, place, row, col);
+  });
+  if (!tile) return normal;
+  const variant = new LayoutPlan(base);
+  variant.dirs = new Map(base.dirs);
+  variant.set(bait.uid, tile);
+  return [normal[0], variant, ...normal.slice(1, 7)];
+}
+
+const prep = createBotPrepSteps({
+  buyLoopSteps: phoneLoop,
+  arrangeSteps: (match, player, options) => arrangeSteps(match, player,
+    { ...options, candidatePlans: gravelCandidates, adaptive: match.botRehearsal > 1 }),
+});
+
+export function* startDachou(match, player, options, route) {
+  if (!player.alive || player.ready) return null;
+  updatePlan(match, player, route);
+  player.autoPickCommands();
+  botUseCommand(match, player);
+  return yield* prep.prepBegin(match, player, options);
+}
+
+export const endDachou = prep.prepEnd;

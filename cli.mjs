@@ -7,19 +7,22 @@ import { parseArgs } from 'node:util';
 import { chooseProfile, summarize } from './src/evaluate.mjs';
 import { installStrategy, regulationVersion, upstream, upstreamFolder, writeAtomically } from './src/install.mjs';
 import { profiles } from './src/regulation-policy.mjs';
+import { dachouProfiles } from './src/dachou-model.mjs';
+import { trainDachou } from './src/train-dachou.mjs';
 
 const project = fileURLToPath(new URL('.', import.meta.url));
 const runtime = join(project, 'runtime');
 const storedSelection = join(project, 'selected-profile.json');
 const resultFolder = join(project, 'results');
 const bot = 'regulation-local';
-const commands = ['setup', 'play', 'tune', 'serve'];
+const commands = ['setup', 'play', 'tune', 'train-dachou', 'serve'];
+const profileNames = [...Object.keys(profiles), ...dachouProfiles];
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     host: { type: 'string' }, level: { type: 'string' }, seed: { type: 'string' }, games: { type: 'string' },
     jobs: { type: 'string' }, profile: { type: 'string' }, candidates: { type: 'string' },
-    port: { type: 'string' }, trace: { type: 'boolean' }, help: { type: 'boolean' },
+    port: { type: 'string' }, trace: { type: 'boolean' }, resume: { type: 'boolean' }, model: { type: 'string' }, help: { type: 'boolean' },
   },
 });
 const command = positionals[0];
@@ -63,11 +66,17 @@ async function setup() {
 function getProfile() {
   const saved = existsSync(storedSelection) ? JSON.parse(readFileSync(storedSelection, 'utf8')).profile : 'draft';
   const profile = values.profile ?? saved;
-  if (!Object.hasOwn(profiles, profile)) throw new Error(`没有这个策略 ${profile}。可用 ${Object.keys(profiles).join('、')}。`);
+  if (!profileNames.includes(profile)) throw new Error(`没有这个策略 ${profile}。可用 ${profileNames.join('、')}。`);
   return profile;
 }
 
-async function benchmark({ profile, seed, games, level, label, jobs, trace = false }) {
+function modelPath(profile) {
+  if (profile !== 'dachou-model') return '';
+  if (!values.model || !existsSync(resolve(values.model))) throw new Error('使用 dachou-model 时请通过 --model 指定本地模型 JSON。');
+  return resolve(values.model);
+}
+
+async function benchmark({ profile, seed, games, level, label, jobs, trace = false, returnRecords = false, openingDir = '' }) {
   if (!existsSync(join(host, 'tools', 'botbench.mjs'))) throw new Error('模拟器缺少 tools/botbench.mjs，请使用源码包。');
   const config = `solo:mode_single_${level}`;
   mkdirSync(resultFolder, { recursive: true });
@@ -77,7 +86,8 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
   const traceTemporary = `${traceOutput}.${process.pid}.tmp`;
   const strategy = profile === 'legacy' ? profile : bot;
   const env = { ...process.env, REGULATION_AI_PROFILE: profile === 'legacy' ? 'draft' : profile,
-    REGULATION_AI_TRACE: trace ? traceTemporary : '' };
+    REGULATION_AI_TRACE: trace ? traceTemporary : '', REGULATION_DACHOU_OPENINGS: openingDir,
+    REGULATION_DACHOU_MODEL: modelPath(profile) };
   try {
     await execute(process.execPath, ['tools/botbench.mjs', '--version', regulationVersion, '--configs', config,
       '--bot', strategy, '--seed', String(seed), '--seeds', String(games), '--jobs', String(jobs), '--json', temporary, '--quiet'],
@@ -90,8 +100,8 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
     }
     if (trace) renameSync(traceTemporary, traceOutput);
     renameSync(temporary, output);
-    console.log(JSON.stringify({ profile, seed, level, ...result[config] }));
-    return result;
+    if (!returnRecords) console.log(JSON.stringify({ profile, seed, level, ...result[config] }));
+    return returnRecords ? records : result;
   } finally {
     rmSync(temporary, { force: true });
     rmSync(traceTemporary, { force: true });
@@ -122,7 +132,7 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <setup|play|tune|serve> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${Object.keys(profiles).join('|')}] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <setup|play|tune|train-dachou|serve> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
@@ -131,17 +141,23 @@ async function main() {
   if (command === 'serve') {
     if (!existsSync(join(host, 'public', 'index.html'))) throw new Error('网页需要完整的模拟器源码或整合包。');
     const port = integer('port', 3000, 1, 65535);
+    const profile = getProfile();
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
       SP_BOT_STRATEGY_SEATS: '', SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
-      REGULATION_AI_PROFILE: getProfile(), REGULATION_AI_TRACE: '' };
+      REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile) };
     return execute(process.execPath, ['server/index.js'], { env });
   }
-  const level = integer('level', 5, 1, 20);
+  const level = integer('level', command === 'train-dachou' ? 1 : 5, 1, 20);
   const seed = integer('seed', 7300, 1, 2 ** 31 - 100_000);
-  const games = integer('games', command === 'tune' ? 8 : 1, 1, 1000);
+  const games = integer('games', command === 'train-dachou' ? 12 : command === 'tune' ? 8 : 1, 1, 1000);
   const jobs = integer('jobs', 2, 1, 16);
   const options = { level, seed, games, jobs };
   if (values.trace && (command !== 'play' || games !== 1)) throw new Error('--trace 只支持 play --games 1。');
+  if (command === 'train-dachou') {
+    const training = await trainDachou({ ...options, results: resultFolder, run: benchmark, resume: values.resume });
+    console.log(JSON.stringify(training));
+    return;
+  }
   if (command === 'tune') return tune(options);
   const profile = getProfile();
   await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, label: `play-${level}-${seed}-${games}-${profile}` });
