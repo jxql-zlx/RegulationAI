@@ -19,9 +19,11 @@ export function summarizeRoundLayers(record) {
       row.totals = snapshot.layers;
       if (snapshot.bonds) row.activeTiers = Object.fromEntries(Object.entries(snapshot.bonds)
         .filter(([, bond]) => bond.active).map(([id, bond]) => [id, bond.tier]));
-      if (snapshot.board && snapshot.phase === 'afterEndPrep') {
-        row.board = snapshot.board.map(({ tile, id, items, direction }) => ({ tile, id, items, direction }));
-      }
+    }
+    if (snapshot.board && snapshot.phase === 'afterEndPrep') {
+      row.board = snapshot.board.map(({ tile, id, items, direction, skill }) => ({ tile, id, items, direction, skill }));
+      row.bench = snapshot.hand?.filter(piece => piece.kind === 'chess').map(piece => piece.id) ?? [];
+      row.terrain = snapshot.terrain;
     }
   }
   for (const gain of trace.gains) {
@@ -34,5 +36,18 @@ export function summarizeRoundLayers(record) {
     const row = entry(round, pid);
     (row.iron ??= []).push(detail);
   }
+  for (const { round, pid, unit, added, bond, skill } of trace.traits ?? []) {
+    const row = entry(round, pid);
+    const detail = ((row.traits ??= {})[unit] ??= { layers: {}, casts: {} });
+    if (bond) detail.layers[bond] = (detail.layers[bond] ?? 0) + added;
+    if (skill) detail.casts[skill] = (detail.casts[skill] ?? 0) + 1;
+  }
+  for (const field of trace.fields ?? []) {
+    if (field.kind === 'unite') continue;
+    for (const pid of field.players) {
+      if (pid) entry(field.round, pid).field = { waveId: field.waveId, kind: field.kind, enemies: field.enemies };
+    }
+  }
+  for (const { round, pid, ...outcome } of trace.outcomes ?? []) entry(round, pid).outcome = outcome;
   return [...rounds].sort(([a], [b]) => a - b).map(([round, seats]) => ({ round, players: Object.fromEntries(seats) }));
 }

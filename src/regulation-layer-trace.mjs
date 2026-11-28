@@ -1,6 +1,25 @@
 import { traceLayers as upstreamTrace } from './layer-trace.mjs';
 import { basePositionClass } from '../../server/match/board.js';
 
+const skillOperator = 'chess_char_4_18_a';
+
+function traceTraits(battle, round, events, baseIdOf) {
+  const addLayers = battle.addLayers;
+  if (typeof addLayers !== 'function') return;
+  battle.addLayers = function (pid, bond, n, reason, opts) {
+    const added = addLayers.call(this, pid, bond, n, reason, opts);
+    if (added > 0 && reason === 'garrison' && opts?.source?.defId) {
+      events.push({ round, pid, unit: opts.source.defId, bond, added });
+    }
+    return added;
+  };
+  battle.on('skillStart', ({ unit, skill }) => {
+    if (unit.kind === 'op' && baseIdOf(unit.defId) === skillOperator) {
+      events.push({ round, pid: unit.ownerId, unit: unit.defId, skill: skill.id, time: battle.time });
+    }
+  });
+}
+
 function traceIron(match, battle, round, events) {
   const irons = new Map();
   const pending = new WeakMap();
@@ -39,39 +58,66 @@ export function traceLayers(match, record) {
   const snapshot = upstreamTrace(match, record);
   record.layerTrace.temporary = [];
   record.layerTrace.iron = [];
+  record.layerTrace.traits = [];
+  record.layerTrace.fields = [];
+  record.layerTrace.outcomes = [];
   for (const player of match.players.values()) {
     const endPrep = player.endPrep;
     player.endPrep = function (...args) {
       const from = record.layerTrace.snapshots.length;
-      const directions = () => new Map([...this.board.values()].map(piece => [piece.uid, piece.dir]));
-      const before = directions();
+      const placements = () => new Map([...this.board.values()].map(piece => {
+        const chess = this.gd.chess(piece.id);
+        const skillIndex = chess ? this.loadoutFor(chess).skillIndex : null;
+        const skill = chess?.skills?.find(s => s.index === skillIndex) ?? chess?.skill;
+        return [piece.uid, { direction: piece.dir, ...(skill?.skillId ? { skill: skill.skillId } : {}) }];
+      }));
+      const before = placements();
       const result = endPrep.apply(this, args);
-      const after = directions();
+      const after = placements();
       for (const frame of record.layerTrace.snapshots.slice(from)) {
         if (frame.pid !== this.playerId) continue;
-        const dirs = frame.phase === 'beforeEndPrep' ? before : after;
-        for (const unit of frame.board) unit.direction = dirs.get(unit.uid);
+        const pieces = frame.phase === 'beforeEndPrep' ? before : after;
+        for (const unit of frame.board) Object.assign(unit, pieces.get(unit.uid));
+        if (frame.phase === 'afterEndPrep') frame.terrain = Object.fromEntries(this.deployMap());
       }
       return result;
     };
   }
-  const newBattle = match.newBattle;
-  match.newBattle = function (options, flags) {
-    const battle = newBattle.call(this, options, flags);
-    if (!flags?.preview && !options?.fieldId?.startsWith('r:') && typeof battle.on === 'function' &&
-        this.order.some(player => [...player.board.values()].some(piece =>
-          this.gd.baseIdOf(piece.id) === 'chess_char_5_22_a'))) {
-      traceIron(this, battle, this.round, record.layerTrace.iron);
+  const seen = new WeakSet();
+  const observe = (battle, options, flags) => {
+    if (flags?.preview || /^rb?:/.test(options?.fieldId ?? '') || typeof battle.on !== 'function' || seen.has(battle)) return battle;
+    seen.add(battle);
+    const field = { round: match.round, waveId: options?.waveId, kind: options?.kind,
+      players: (options?.players ?? []).map(player => player.playerId ?? player.id),
+      enemies: {} };
+    for (const spawn of options?.spawns ?? []) {
+      const id = spawn.enemyKey;
+      if (id) field.enemies[id] = (field.enemies[id] ?? 0) + (spawn.count ?? 1);
+    }
+    record.layerTrace.fields.push(field);
+    traceTraits(battle, match.round, record.layerTrace.traits, id => match.gd.baseIdOf(id));
+    if (match.order.some(player => [...player.board.values()].some(piece =>
+      match.gd.baseIdOf(piece.id) === 'chess_char_5_22_a'))) {
+      traceIron(match, battle, match.round, record.layerTrace.iron);
     }
     return battle;
   };
+  for (const method of ['newBattle', '_specBattle']) {
+    const original = match[method];
+    match[method] = function (...args) {
+      return observe(original.apply(this, args), ...args);
+    };
+  }
   const settle = match.settle;
   match.settle = function (...args) {
     for (const player of this.order) {
-      const layers = this.lastResults.get(player.playerId)?.tempLayerGains;
+      const outcome = this.lastResults.get(player.playerId);
+      const layers = outcome?.tempLayerGains;
       if (layers && Object.keys(layers).length) {
         record.layerTrace.temporary.push({ round: this.round, pid: player.playerId, layers: { ...layers } });
       }
+      if (outcome) record.layerTrace.outcomes.push({ round: this.round, pid: player.playerId,
+        killed: outcome.killed, total: outcome.total, bossDamage: outcome.bossDamage ?? 0 });
     }
     return settle.apply(this, args);
   };

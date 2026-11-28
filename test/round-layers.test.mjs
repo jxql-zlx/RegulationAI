@@ -35,3 +35,26 @@ test('the benchmark tracing import is installed once on the supported entry poin
   assert.equal(registerLayerTrace(patched), patched);
   assert.throws(() => registerLayerTrace('unrecognized'), /叠层接口/);
 });
+
+test('a round keeps the bench, terrain, actual combat field and the source of garrison layers', () => {
+  const pid = 'ai_0';
+  const unit = 'chess_char_4_18_a';
+  const battle = { round: 9, kind: 'normal', waveId: 'wave', players: [pid], enemies: { slug: 5 } };
+  const record = { seed: 123, layerTrace: {
+    snapshots: [
+      { pid, round: 9, phase: 'SETTLE', layers: { arcaneShip: 12 } },
+      { pid, round: 9, phase: 'afterEndPrep', layers: {}, terrain: { '10,5': 'ranged' },
+        board: [{ tile: '10,5', id: unit, items: [], direction: 'RIGHT', skill: 'skchr_heyak_1' }],
+        hand: [{ id: 'chess_char_2_07_a', kind: 'chess' }] },
+    ],
+    gains: [], temporary: [], fields: [battle, { ...battle, kind: 'unite' }],
+    traits: [{ pid, round: 9, unit, bond: 'arcaneShip', added: 4 },
+      { pid, round: 9, unit, skill: 'skchr_heyak_1' }],
+  } };
+  const round = summarizeRoundLayers(record)[0].players[pid];
+  assert.equal(round.field.kind, 'normal');
+  assert.equal(round.board[0].skill, 'skchr_heyak_1');
+  assert.deepEqual(round.bench, ['chess_char_2_07_a']);
+  assert.deepEqual(round.traits[unit], { layers: { arcaneShip: 4 }, casts: { skchr_heyak_1: 1 } });
+  assert.deepEqual(round.totals, { arcaneShip: 12 });
+});

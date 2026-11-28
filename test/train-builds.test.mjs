@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildLanes, buildRoutes, initialModel, validModel } from '../src/dachou-model.mjs';
 import { indomRedeployChance, lineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
+import { supportPositionValue } from '../src/formation-support.mjs';
 import { advanceLane } from '../src/train-builds.mjs';
 
 test('the plateau counts every consecutive match without a new clear', () => {
@@ -42,4 +43,18 @@ test('formation scoring follows the distinct 精准 slots and applies 灵巧 and
   assert.ok(indomRedeployChance(204) < 1);
   assert.equal(indomRedeployChance(205), 1);
   assert.equal(indomRedeployChance(400), 1);
+});
+
+test('空弦 values a relevant ally in front and 佩佩 values a relevant ally behind near the route', () => {
+  const options = { layerBonds: new Set(['skillfulShip']), bonds: ['skillfulShip'] };
+  const target = { ...options, uid: 1, base: 'chess_char_2_11_a', tile: '10,5', at: [10, 5] };
+  const archetto = { ...options, uid: 2, base: 'chess_char_3_16_a', tile: '10,4', at: [10, 4] };
+  const pepe = { ...options, uid: 3, base: 'chess_char_5_06_a', tile: '10,6', at: [10, 6] };
+  const bonds = { skillfulShip: { active: true } };
+  const poses = [target, archetto, pepe];
+  const near = ['10,7', '11,7'];
+  const right = { dirOf: () => 'RIGHT' };
+  const left = { dirOf: () => 'LEFT' };
+  assert.ok(supportPositionValue(poses, near, bonds, right) > supportPositionValue(poses, near, bonds, left));
+  assert.ok(supportPositionValue(poses, near, bonds, right) > supportPositionValue(poses, ['12,9'], bonds, right));
 });

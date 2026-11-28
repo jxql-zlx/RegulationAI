@@ -1,0 +1,116 @@
+export const economyBonds = ['visiShip', 'miraShip'];
+const economyCards = ['chess_char_3_16_a', 'chess_char_2_17_a', 'chess_char_2_07_a', 'chess_char_2_11_a',
+  'chess_char_2_19_a', 'chess_char_3_08_a', 'chess_char_3_17_a'];
+const benchTraits = ['chess_char_2_07_a', 'chess_char_1_11_a', 'chess_char_2_23_a'];
+const closeSupport = ['chess_char_5_06_a', 'chess_char_5_08_a', 'chess_char_5_26_a', 'chess_char_5_20_a'];
+const deputCards = ['chess_char_1_11_a', 'chess_char_2_23_a', 'chess_char_2_24_a', 'chess_char_3_19_a'];
+const offsets = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
+export const positionSupport = new Set([...closeSupport, 'chess_char_3_16_a', 'chess_char_2_17_a']);
+
+export function supportGoals(match, player, data, plan, build) {
+  const remaining = Math.max(0, data.bossRound - match.round);
+  if (remaining === 0) return null;
+  const held = new Map(player.allChess().map(piece => [data.baseIdOf(piece.id), piece]));
+  const live = id => match.bondPlayable(id);
+  const eco = economyBonds.filter(live);
+  const develop = remaining >= 3 && player.lp >= 5;
+  const extra = [];
+  const keep = [];
+  if (develop) {
+    for (const id of eco) {
+      const owned = economyCards.filter(base => data.chess(base)?.bonds?.includes(id));
+      const current = new Set(owned.filter(base => held.has(base)));
+      if (!player.bonds[id]?.active && current.size < 2) {
+        extra.push(...owned.filter(base => !current.has(base) && data.chess(base).tier <= player.shop.level));
+      }
+    }
+    if (live('deputShip') && (build !== 'shapeshifter' || player.shop.level >= 3)) {
+      const own = player.bonds.deputShip;
+      if (!own?.active || (own.count === 2 && remaining >= 5)) extra.push(...deputCards);
+    }
+    if (remaining >= 3 && player.shop.level >= 4 && (build !== 'mech' || player.bonds.indomShip?.tier >= 2)) {
+      extra.push(...closeSupport.filter(base => base !== 'chess_char_5_08_a' ||
+        held.size > 0 && [...held.values()].some(piece => data.chess(piece.id)?.bonds?.includes('skillfulShip'))));
+    }
+    for (const base of benchTraits) {
+      if (held.has(base)) keep.push(held.get(base).id);
+    }
+    const priority = [...eco, ...(live('deputShip') ? ['deputShip'] : [])];
+    for (const id of priority) if (!plan.bonds.some(bond => bond.id === id)) plan.bonds.push({ id, priority: 1 });
+  }
+  return { remaining, extra, keep, develop };
+}
+
+export function supportLineupBonus(info, bonds, pieces, data, build) {
+  if (!info?.develop) return 0;
+  const { remaining } = info;
+  let value = 0;
+  const active = Object.values(bonds).filter(bond => bond.active).length;
+  const assist = bonds.deputShip;
+  if (assist?.active) value += Math.min(35, remaining * active * (assist.tier >= 2 ? 1.2 : 0.7));
+  for (const id of economyBonds) {
+    const bond = bonds[id];
+    if (bond?.active) value += Math.min(11, remaining * (id === 'visiShip' ? 1.1 : 1.3));
+  }
+  const units = pieces.map(piece => data.chess(piece.id)).filter(Boolean);
+  const sources = units.filter(unit => (unit.garrisonIds ?? []).some(id => {
+    const trait = data.garrison(id);
+    return trait?.eventType === 'IN_BATTLE' && trait.bb?.max_add_count_per_battle >= 6;
+  })).length;
+  if (sources) {
+    for (const unit of units) {
+      const base = data.baseIdOf(unit.chessId);
+      if (base === 'chess_char_5_26_a') value += Math.min(22, sources * remaining * 1.4);
+      if (base === 'chess_char_5_20_a' && sources >= 2) value += Math.min(18, sources * remaining * 0.7);
+      const shareSilver = units.some(other => other !== unit &&
+        ['skillfulShip', 'kjeragShip'].every(id => other.bonds?.includes(id)));
+      if (base === 'chess_char_5_08_a' && shareSilver && bonds.skillfulShip?.active && build !== 'shapeshifter') {
+        value += Math.min(12, remaining * 2);
+      }
+    }
+  }
+  return value;
+}
+
+function neighbor(unit, direction, step) {
+  const [dr, dc] = offsets[direction] ?? offsets.RIGHT;
+  return [unit.at[0] + dr * step, unit.at[1] + dc * step].join(',');
+}
+
+function layersOn(unit, wanted, bonds) {
+  return unit ? unit.bonds.filter(id => wanted.has(id) && bonds[id]?.active).length : 0;
+}
+
+export function supportPositionValue(poses, paths, bonds, plan) {
+  const byTile = new Map(poses.map(unit => [unit.tile, unit]));
+  let value = 0;
+  for (const unit of poses) {
+    const dir = plan.dirOf(unit.uid);
+    const front = byTile.get(neighbor(unit, dir, 1));
+    const behind = byTile.get(neighbor(unit, dir, -1));
+    const cap = target => target?.capacity ?? 0;
+    const relevant = target => layersOn(target, unit.layerBonds, bonds);
+    const nearby = tile => {
+      const [r, c] = tile.split(',').map(Number);
+      return Math.max(Math.abs(r - unit.at[0]), Math.abs(c - unit.at[1])) <= 1;
+    };
+    if (unit.base === 'chess_char_3_16_a' || unit.base === 'chess_char_2_17_a') {
+      value += relevant(front) * (unit.base.endsWith('3_16_a') ? 7 : 4);
+    }
+    if (unit.base === 'chess_char_5_06_a') {
+      const contact = Math.min(5, paths.filter(nearby).length);
+      value += contact * (relevant(unit) + relevant(behind)) * 2;
+    }
+    if (unit.base === 'chess_char_5_26_a' && relevant(front)) {
+      value += Math.min(22, cap(front) * 1.5);
+    }
+    if (unit.base === 'chess_char_5_08_a' && ['skillfulShip', 'kjeragShip'].every(id => front?.bonds.includes(id))) {
+      value += Math.min(19, cap(front)) * relevant(front);
+    }
+    if (unit.base === 'chess_char_5_20_a') {
+      value += Math.min(45, poses.filter(target => target !== unit && nearby(target.tile))
+        .reduce((sum, target) => sum + Math.min(12, cap(target)) * relevant(target), 0) * 0.9);
+    }
+  }
+  return value;
+}
