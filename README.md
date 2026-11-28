@@ -44,6 +44,18 @@ node cli.mjs play --profile dachou-model --model results/dachou-58000/model.json
 
 前三局主练大丑，随后模型按开局信息选阵。复奏保留给精准、灵巧、奥术可用的局，大变奥精聚要求莱塔尼亚、奥术、精准、聚合可用。每步五次模拟中，只有选中路线的胜负计入三连胜升一级、两连败降一级的进度，最低规程 1，最高规程 20。进入隐藏关加 0.35，其他情况的隐藏奖励为零。训练报告按局保存禁用盟约、各路线输赢和难度变化。`--resume` 从本地检查点读回级别、连胜连败和权重。打法参考 [白樱一图流合集](https://www.bilibili.com/video/BV1BTWH6nEXK/) 与 [森蚺砾机实战解析](https://www.bilibili.com/video/BV1X3WK6aE7u/)。
 
+## 三种打法同时训练
+
+```powershell
+node cli.mjs train-builds --from-seed 58000 --seed 64000 --stall 15
+node cli.mjs train-builds --seed 64000 --stall 15 --resume
+node cli.mjs play --profile encore-lane --model results/builds-64000/encore-lane/model.json --level 5 --seed 65000
+```
+
+大丑、复奏精灵奥、大变奥精聚各有一套 531 参数模型、三种运营节奏和独立难度进度。训练会保留自然抽出的禁用盟约，检查点会按局记录地图、领袖、胜负、难度和隐藏奖励。复奏的三个节奏都从第 2 回合起把二本纳入目标。每条线前三场新对局轮流试三种节奏，之后由网络选择，并间隔探索。
+
+连续 15 局未首次通关一个更高难度就停下。规程 20 首次通关记为登顶。三条线可以单独结束，整体等待所有路线走到各自终点。`--from-seed` 可以继承已保存的同打法、符合本线升降顺序的对局。省略 `--games` 会一直跑到停训条件，显式指定时会限制本次新运行的局数。
+
 ## 在完整网页模拟器使用
 
 离线包附带单人评测引擎。已有完整的 Stronghold-Protocol v0.4.0 源码或解压后的整合包时，可以使用其网页。具备前端资源与运行依赖的安装可直接执行第二行。

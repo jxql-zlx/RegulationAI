@@ -5,7 +5,7 @@ import { profiles, shouldUpgrade, weightedBand } from './regulation-policy.mjs';
 import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chooseRoute, dachouProfiles, openingFeatures, routeMask, routes, validModel } from './dachou-model.mjs';
+import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, validModel } from './dachou-model.mjs';
 import { endDachou, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
 
 const regulation = 'act3autochess@V3_1';
@@ -13,8 +13,12 @@ const profileName = process.env.REGULATION_AI_PROFILE || 'draft';
 const dachou = dachouProfiles.includes(profileName);
 if (!dachou && !Object.hasOwn(profiles, profileName)) throw new Error(`Unknown REGULATION_AI_PROFILE: ${profileName}`);
 const profile = dachou ? profiles.guide : profiles[profileName];
-const model = profileName === 'dachou-model' ? JSON.parse(readFileSync(process.env.REGULATION_DACHOU_MODEL, 'utf8')) : null;
-if (profileName === 'dachou-model' && !validModel(model)) throw new Error('Invalid Dachou checkpoint');
+const lane = buildLanes[profileName];
+const saved = needsModel(profileName) ? JSON.parse(readFileSync(process.env.REGULATION_DACHOU_MODEL, 'utf8')) : null;
+const model = lane ? saved?.model : saved;
+if (needsModel(profileName) && (!validModel(model, lane?.length) || (lane && saved.profile !== profileName))) {
+  throw new Error('Invalid Regulation model checkpoint');
+}
 const routeByPlayer = new WeakMap();
 const openingDir = process.env.REGULATION_DACHOU_OPENINGS;
 
@@ -68,12 +72,13 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
       const disabled = [...(match.disabledBonds || [])].sort();
       const input = openingFeatures(level, match.stageId, match.bossId, disabled);
-      const route = model ? chooseRoute(model, input, routeMask(disabled)) : routes.indexOf(profileName);
+      const picked = lane ? lane[chooseRoute(model, input)] : model ? routes[chooseRoute(model, input, routeMask(disabled))] : profileName;
+      const route = buildRoutes.indexOf(picked);
       routeByPlayer.set(player, route);
       if (openingDir) {
         const banned = disabled.map(id => ({ id, name: data.bond(id)?.name || id }));
         writeFileSync(join(openingDir, `${match.seed}.json`), JSON.stringify({ level, seed: match.seed,
-          stageId: match.stageId, bossId: match.bossId, disabled, banned, input, route: routes[route] }));
+          stageId: match.stageId, bossId: match.bossId, disabled, banned, input, route: picked }));
       }
       return selectOpening(match, player, route, botPickBand);
     }

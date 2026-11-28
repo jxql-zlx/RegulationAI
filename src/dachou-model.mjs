@@ -5,7 +5,15 @@ export const routeBonds = Object.freeze(['kazimierzShip', 'indomShip', 'ursusShi
 export const inputCount = stages.length + bosses.length + routeBonds.length + 1;
 const hiddenCount = 16;
 export const routes = Object.freeze(['dachou-early', 'dachou-hold', 'dachou-late', 'encore', 'shapeshifter']);
-export const dachouProfiles = Object.freeze([...routes, 'dachou-model']);
+export const buildRoutes = Object.freeze([...routes, 'encore-accelerated', 'encore-reserve',
+  'shapeshifter-accelerated', 'shapeshifter-reserve']);
+export const buildLanes = Object.freeze({
+  'dachou-lane': ['dachou-hold', 'dachou-early', 'dachou-late'],
+  'encore-lane': ['encore', 'encore-accelerated', 'encore-reserve'],
+  'shapeshifter-lane': ['shapeshifter', 'shapeshifter-accelerated', 'shapeshifter-reserve'],
+});
+export const needsModel = profile => profile === 'dachou-model' || Object.hasOwn(buildLanes, profile);
+export const dachouProfiles = Object.freeze([...buildRoutes, 'dachou-model', ...Object.keys(buildLanes)]);
 export const parameterCount = hiddenCount * (inputCount + 1) + routes.length * (hiddenCount + 1);
 
 export function routeMask(disabled = []) {
@@ -21,7 +29,7 @@ export function openingFeatures(level, stageId, bossId, disabled = []) {
     ...routeBonds.map(id => Number(!disabled.includes(id)))];
 }
 
-export function initialModel(seed = 42) {
+export function initialModel(seed = 42, outputs = routes.length) {
   let state = seed >>> 0;
   const random = () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -30,15 +38,15 @@ export function initialModel(seed = 42) {
   return {
     format: 'dachou-mlp-v4',
     hidden: Array.from({ length: hiddenCount }, () => Array.from({ length: inputCount + 1 }, random)),
-    output: Array.from({ length: routes.length }, () => Array.from({ length: hiddenCount + 1 }, random)),
+    output: Array.from({ length: outputs }, () => Array.from({ length: hiddenCount + 1 }, random)),
   };
 }
 
-export function validModel(model) {
+export function validModel(model, outputs = routes.length) {
   const matrix = (weights, rows, cols) => Array.isArray(weights) && weights.length === rows &&
     weights.every(row => Array.isArray(row) && row.length === cols && row.every(Number.isFinite));
   return model?.format === 'dachou-mlp-v4' && matrix(model.hidden, hiddenCount, inputCount + 1) &&
-    matrix(model.output, routes.length, hiddenCount + 1);
+    matrix(model.output, outputs, hiddenCount + 1);
 }
 
 const dot = (row, input) => input.reduce((sum, value, index) => sum + row[index] * value, row.at(-1));
@@ -49,7 +57,7 @@ export function scores(model, input) {
   return model.output.map(row => dot(row, hidden));
 }
 
-export function chooseRoute(model, input, allowed = routes.map(() => true)) {
+export function chooseRoute(model, input, allowed = model.output.map(() => true)) {
   const values = scores(model, input).map((value, i) => allowed[i] ? value : -Infinity);
   return values.indexOf(Math.max(...values));
 }

@@ -19,7 +19,8 @@ function findUnit(data, player, base) {
     .sort((a, b) => Number(data.isGolden(b.id)) - Number(data.isGolden(a.id)))[0];
 }
 
-export const openingBand = route => route < 3 ? mechBand : route === 3 ? 'band_bonus' : 'band_damaztic';
+export const openingBand = route => route < 3 ? mechBand :
+  [3, 5, 6].includes(route) ? 'band_bonus' : 'band_damaztic';
 
 export function selectOpening(match, player, route, fallback) {
   const data = player.gd || match.gd;
@@ -58,17 +59,19 @@ function updatePlan(match, player, route) {
 }
 
 function updateAlternative(match, player, route) {
-  const encore = route === 3;
+  const encore = openingBand(route) === 'band_bonus';
   const priorities = encore ? [['skillfulShip', 5], ['preciShip', 5], ['arcaneShip', 5]] :
     [['lethaniaShip', 5], ['arcaneShip', 5], ['preciShip', 4], ['docShip', 4]];
   const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
   const buy = encore ? ['chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, 'chess_char_2_11_a', ho, 'chess_char_5_06_a'] :
     ['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a', 'chess_char_3_01_a', greyy, ho, 'chess_char_6_08_a'];
-  const encoreLevel = match.round >= 10 ? 5 : match.round >= 7 ? 4 : match.round >= 5 ? 3 : match.round >= 2 ? 2 : 1;
-  const otherLevel = Math.min(5, 2 + Math.max(0, Math.floor((match.round - 3) / 2)));
+  const encoreSchedule = route === 5 ? [2, 4, 6, 8] : route === 6 ? [2, 6, 8, 11] : [2, 5, 7, 10];
+  const shapeSchedule = route === 7 ? [1, 4, 6, 8] : route === 8 ? [1, 6, 9, 12] : [1, 5, 7, 9];
+  const level = 1 + (encore ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
   const plan = {
     bonds, buy,
-    economy: { level: encore ? encoreLevel : otherLevel, maxRefreshes: 7, reserve: 1 },
+    economy: { level, maxRefreshes: [5, 7].includes(route) ? 6 : [6, 8].includes(route) ? 9 : 7,
+      reserve: [6, 8].includes(route) ? 2 : 1 },
   };
   if (!encore) plan.items = { buy: drums, equip: [morph, ...drums].map(id => ({ id, target: ho })) };
   player._botSelf = { round: match.round, plan };

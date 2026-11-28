@@ -1,0 +1,96 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildLanes, curriculum, fit, hiddenBonus, initialModel, matchReward, scores, validModel } from './dachou-model.mjs';
+import { writeAtomically } from './install.mjs';
+
+const read = path => JSON.parse(readFileSync(path, 'utf8'));
+
+export function advanceLane(state, result, limit) {
+  const advanced = curriculum(state, result.victory);
+  const improved = result.victory && state.level > state.best;
+  const best = improved ? state.level : state.best;
+  const stale = improved ? 0 : state.stale + 1;
+  return { ...advanced, best, stale, status: best === 20 ? 'cleared' : stale >= limit ? 'stalled' : 'running' };
+}
+
+function trainOne(model, example, variants) {
+  const selected = variants.indexOf(example.route);
+  const target = scores(model, example.input);
+  target[selected] = example.reward;
+  fit(model, example.input, target);
+}
+
+export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed }) {
+  const folder = join(results, `builds-${seed}`);
+  mkdirSync(folder, { recursive: true });
+  const prior = fromSeed === undefined ? null : read(join(results, `dachou-${fromSeed}`, 'training.json'));
+  async function lane(profile, variants) {
+    const dir = join(folder, profile);
+    mkdirSync(dir, { recursive: true });
+    const checkpoint = join(dir, 'checkpoint.json');
+    const modelFile = join(dir, 'model.json');
+    const old = existsSync(checkpoint) ? read(checkpoint) : null;
+    if (old && !resume) throw new Error(`${profile} 已有训练记录，请用 --resume。`);
+    if (old && (old.limit !== limit || !validModel(old.model, variants.length))) throw new Error(`${profile} 检查点与本次设置不一致。`);
+    const model = old?.model ?? initialModel(seed, variants.length);
+    const history = old?.history ?? [];
+    let state = old?.state ?? { level: prior?.startLevel ?? level, wins: 0, losses: 0, best: 0, stale: 0, status: 'running' };
+    if (!old && prior) {
+      for (const item of prior.steps) {
+        const result = item.alternatives.find(x => x.profile === variants[0]);
+        if (!result || item.level !== state.level || state.status !== 'running') break;
+        state = advanceLane(state, result, limit);
+        const record = { ...result, seed: item.seed, level: item.level, stageId: item.stageId, bossId: item.bossId,
+          banned: item.banned, input: item.input, route: variants[0], inherited: true, next: state };
+        history.push(record);
+        trainOne(model, record, variants);
+      }
+    }
+    const save = () => writeAtomically(checkpoint, JSON.stringify({ profile, seed, limit, state, model, history }));
+    save();
+    console.log(JSON.stringify({ profile, event: 'start', matches: history.length, ...state }));
+    for (let i = 0; state.status === 'running' && (games == null || i < games); i++) {
+      const attempt = history.filter(x => !x.inherited).length;
+      const matchSeed = seed + attempt;
+      const label = `builds-${seed}-${profile}-${matchSeed}`;
+      const variant = attempt < variants.length ? variants[attempt] :
+        attempt % 6 === 0 ? variants[Math.floor(attempt / 6) % variants.length] : profile;
+      const openingDir = join(dir, 'openings');
+      mkdirSync(openingDir, { recursive: true });
+      writeAtomically(modelFile, JSON.stringify({ profile, model }));
+      const options = { profile: variant, seed: matchSeed, games: 1, level: state.level, label, jobs: 1,
+        openingDir, returnRecords: true, weightsPath: modelFile };
+      let result;
+      try {
+        [result] = await run(options);
+      } catch (error) {
+        console.error(`${profile} ${matchSeed} 模拟重试: ${error.message}`);
+        [result] = await run(options);
+      }
+      const opening = read(join(openingDir, `${matchSeed}.json`));
+      if (!variants.includes(opening.route) || opening.seed !== matchSeed || opening.level !== state.level ||
+          opening.stageId !== result.stageId || opening.bossId !== result.bossId) throw new Error(`${profile} 出现不一致的对局记录。`);
+      const next = advanceLane(state, result, limit);
+      const record = { seed: matchSeed, level: state.level, stageId: result.stageId, bossId: result.bossId, input: opening.input,
+        banned: opening.banned, route: opening.route, strategy: result.players[0]?.band,
+        victory: result.victory, lp: result.lpLeft, rounds: result.roundsPassed, hidden: result.hidden, hiddenBonus: hiddenBonus(result),
+        reward: matchReward(result), next };
+      history.push(record);
+      for (let epoch = 0; epoch < 4; epoch++) {
+        for (const example of history.slice(-24)) trainOne(model, example, variants);
+      }
+      const changed = state.level !== next.level || state.best !== next.best || next.status !== 'running';
+      state = next;
+      save();
+      if (changed || (attempt + 1) % 5 === 0) {
+        console.log(JSON.stringify({ profile, event: 'progress', matches: history.length, matchSeed, route: record.route, won: record.victory, ...state }));
+      }
+    }
+    writeAtomically(modelFile, JSON.stringify({ profile, model }, null, 2) + '\n');
+    return { profile, ...state, matches: history.length };
+  }
+  const all = await Promise.allSettled(Object.entries(buildLanes).map(([profile, variants]) => lane(profile, variants)));
+  const failures = all.filter(x => x.status === 'rejected');
+  if (failures.length) throw new Error(failures.map(x => x.reason.message).join('\n'));
+  return all.map(x => x.value);
+}
