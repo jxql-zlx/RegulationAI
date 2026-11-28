@@ -4,6 +4,7 @@ import { computeBonds, pieceBonds } from './bondsMeta.js';
 import { checkLoadout } from '../../shared/protocol.js';
 import { buildTargets, indomRedeployChance, lineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
 import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
+import { guideEnabled } from './guide-training.mjs';
 
 const iron = 'chess_char_5_22_a';
 const gravel = 'chess_char_2_06_a';
@@ -43,6 +44,7 @@ export function applyFormationGoals(match, player, build) {
   player._regulationLayerBonds = new Set([...available,
     ...(supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
   const support = supportEnabled ? supportGoals(match, player, data, plan, build) : null;
+  player._regulationBuild = build;
   if (build !== 'mech' && !player._regulationSkillsSet) {
     chooseFormationSkills(match, player);
     player._regulationSkillsSet = true;
@@ -51,7 +53,10 @@ export function applyFormationGoals(match, player, build) {
   player._regulationLineupBonus = (bonds, units) => {
     const active = Object.fromEntries(available.map(id => [id, bonds[id]]));
     const ranged = units.filter(p => basePositionClass(data.chess(p.id)) === 'ranged').length;
+    const gravelCopies = guideEnabled('mech') && build === 'mech' && match.round < data.bossRound && active.indomShip?.tier >= 2 ?
+      units.filter(piece => data.baseIdOf(piece.id) === gravel).length : 0;
     return lineupBonus(build, active, ranged, units.some(p => data.baseIdOf(p.id) === iron)) +
+      Math.min(2, gravelCopies) * 13 +
       supportLineupBonus(support, bonds, units, data, build);
   };
   const candidates = available.flatMap(id => (data.bond(id)?.members ?? []))
@@ -88,7 +93,7 @@ function clonePlan(base) {
   return plan;
 }
 
-function placementScore(units, plan, paths, leader, mode, bonds, pressure, normal) {
+function placementScore(units, plan, paths, leader, mode, bonds, pressure, normal, build) {
   const poses = units.map(unit => {
     const tile = plan.get(unit.uid);
     return { ...unit, tile, at: parseKey(tile), cover: unit.ranges.get(tile)?.get(plan.dirOf(unit.uid)) };
@@ -149,13 +154,14 @@ function placementScore(units, plan, paths, leader, mode, bonds, pressure, norma
       const chance = indomRedeployChance(indom?.layers ?? 0);
       const feed = inRange.filter(unit => unit.base === gravel ||
         (unit.ground && unit.bonds.includes('indomShip') && unit.rec.tier <= 2));
-      if (indom?.tier >= 2) {
+      if (indom?.tier >= 2 && (normal || !guideEnabled('mech'))) {
         value += Math.min(2, feed.length) * (12 + 22 * chance) + (feed.some(unit => unit.base === gravel) ? 12 : 0);
       }
-      value -= inRange.filter(unit => !feed.includes(unit) || indom?.tier < 2 || !indom?.tier).length * 8;
+      value -= inRange.filter(unit => !feed.includes(unit) || (indom?.tier ?? 0) < 2).length *
+        (!normal && guideEnabled('mech') ? 13 : 8);
     }
   }
-  if (supportEnabled && normal && mode === 'traits') value += supportPositionValue(poses, paths, bonds, plan);
+  if (supportEnabled && normal && mode === 'traits') value += supportPositionValue(poses, paths, bonds, plan, build);
   return value;
 }
 
@@ -203,7 +209,7 @@ export function* formationCandidates(match, player, chosen, baseline) {
   const weight = id => player._regulationLayerBonds?.has(id) ? 1 : 0;
   const normal = !!match.wave;
   for (const mode of normal ? (supportEnabled ? ['traits', 'wave', 'spread'] : ['traits', 'spread']) : ['leader', 'spread']) {
-    const score = plan => placementScore(units, plan, paths, leader, mode, bonds, pressure, normal) +
+    const score = plan => placementScore(units, plan, paths, leader, mode, bonds, pressure, normal, player._regulationBuild) +
       regulationPositionValue(match, player, plan, active, weight) * (mode === 'traits' ? 2 : 1);
     let current = baseline;
     let best = score(current);

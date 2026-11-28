@@ -3,6 +3,7 @@ import test from 'node:test';
 import { buildLanes, buildRoutes, initialModel, validModel } from '../src/dachou-model.mjs';
 import { indomRedeployChance, lineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
+import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
 import { advanceLane } from '../src/train-builds.mjs';
 
 test('the plateau counts every consecutive match without a new clear', () => {
@@ -71,4 +72,22 @@ test('华法琳 favors a quick skill on a relevant ally in front that reaches th
   assert.ok(score > supportPositionValue([warfarin, recipient], ['10,7'], bonds, backwards));
   assert.ok(score > supportPositionValue([warfarin, { ...recipient, cadence: 0 }], ['10,7'], bonds, facing));
   assert.ok(score > supportPositionValue([warfarin, recipient], ['11,9'], bonds, facing));
+});
+
+test('寒檀 adds two prep gains without a target tile and the economy can favor an elite 渡桥', () => {
+  assert.equal(visionTraitLayers(sandal, false, false), 6);
+  assert.equal(visionTraitLayers(sandal, false, true), 6);
+  assert.equal(visionTraitLayers(sandal, true, false), 12);
+  assert.equal(visionTraitLayers(bridge, true, true), 8);
+  assert.equal(visionTraitLayers(archetto, false, true), 6);
+});
+
+test('guide upgrades protect low LP and keep the tier-four shop until a core is ready', () => {
+  const mech = { release: 14, round: 7, lp: 22, elite: true, gravelCopies: 1, indomDistinct: 2 };
+  assert.equal(holdMechAtTwo(mech), true);
+  assert.equal(holdMechAtTwo({ ...mech, lp: 10 }), false);
+  assert.equal(holdMechAtTwo({ ...mech, round: 9 }), false);
+  const shape = { route: 7, round: 9, lp: 20, shop: 4, findsTierFour: true, hasHeyak: false, hasFinisher: true };
+  assert.equal(shapeshifterShopLevel(shape), 4);
+  assert.equal(shapeshifterShopLevel({ ...shape, hasHeyak: true }), 5);
 });

@@ -1,6 +1,7 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, LayoutPlan, rangeRec, rangeTiles } from './bot.js';
 import { canPlace, parseKey, placeClass } from './board.js';
 import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
+import { archetto, blackKey, bridge, guideEnabled, heyak, holdMechAtTwo, sandal, shapeshifterShopLevel } from './guide-training.mjs';
 
 export const mechBand = 'band_mech';
 const revised = process.env.REGULATION_FORMATIONS !== '0';
@@ -13,7 +14,8 @@ const scopes = ['chess_item_3_02_e_a', 'chess_item_3_02_e_b'];
 const greyy = 'chess_char_2_14_a';
 const drums = ['chess_item_4_09_e_a', 'chess_item_4_09_e_b'];
 const morph = 'chess_item_6_03_e_a';
-const ho = 'chess_char_4_18_a';
+const vivianna = 'chess_char_5_11_a';
+const berry = 'chess_char_5_01_a';
 const schedules = [[7, 5], [9, 7], [14, 9]];
 
 function findUnit(data, player, base) {
@@ -41,16 +43,25 @@ function updatePlan(match, player, route) {
   const [release, refreshes] = schedules[route];
   const mech = findUnit(data, player, iron);
   const elite = mech && data.isGolden(mech.id);
-  const hold = match.round < release && (!elite || route === 2) && match.round < data.bossRound;
+  const useGuide = guideEnabled('mech');
+  const own = player.allChess();
+  const gravelCopies = own.filter(piece => data.baseIdOf(piece.id) === gravel).length;
+  const indomDistinct = new Set(own.filter(piece => data.chess(piece.id)?.bonds.includes('indomShip'))
+    .map(piece => data.baseIdOf(piece.id))).size;
+  const hold = match.round < data.bossRound && (useGuide ?
+    player._guideMechExit === undefined && holdMechAtTwo({ round: match.round, release, lp: player.lp, elite, gravelCopies, indomDistinct }) :
+    match.round < release && (!elite || route === 2));
   const priorities = [['skillfulShip', 5], ['indomShip', 5], ['kazimierzShip', 4], ['preciShip', 4], ['ursusShip', 3], ['miraShip', 2]];
   const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
-  const openAt = elite ? Math.min(release, match.round) : release;
+  if (useGuide && !hold && player._guideMechExit === undefined) player._guideMechExit = match.round;
+  const openAt = player._guideMechExit ?? (elite ? Math.min(release, match.round) : release);
   const target = Math.min(6, Math.max(2, 3 + match.round - openAt));
   const buy = [greyy, gravel, 'chess_char_2_11_a', 'chess_char_3_26_a', 'chess_char_4_13_a'];
+  if (useGuide && indomDistinct < 3 && match.bondPlayable('indomShip')) buy.push('chess_char_1_10_a');
   const keep = [iron, 'chess_char_5_22_b', gravel, 'chess_char_2_06_b', greyy, 'chess_char_2_14_b'];
   const plan = {
     bonds, buy, keep,
-    economy: hold ? { level: 2, holdLevel: true, maxRefreshes: refreshes, why: '追简易通讯机和砾' } :
+    economy: hold ? { level: useGuide && match.round === 1 ? 1 : 2, holdLevel: true, maxRefreshes: refreshes, why: '追简易通讯机和砾' } :
       { level: target, reserve: 1, maxRefreshes: refreshes },
     items: {
       buy: [...(hold ? phones : []), ...scopes, ...gravelGear, ...flags],
@@ -63,21 +74,55 @@ function updatePlan(match, player, route) {
 
 function updateAlternative(match, player, route) {
   const encore = openingBand(route) === 'band_bonus';
+  const data = player.gd || match.gd;
+  const useGuide = guideEnabled(encore ? 'encore' : 'shapeshifter');
   const priorities = encore ? [['skillfulShip', 5], ['preciShip', 5], ['arcaneShip', 5]] :
     [['lethaniaShip', 5], ['arcaneShip', 5], ['preciShip', 4], ['docShip', 4]];
   const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
-  const buy = encore ? ['chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, 'chess_char_2_11_a', ho, 'chess_char_5_06_a'] :
-    ['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a', 'chess_char_3_01_a', greyy, ho, 'chess_char_6_08_a'];
+  const buy = encore ? ['chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, 'chess_char_2_11_a', heyak, 'chess_char_5_06_a'] :
+    ['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a', 'chess_char_3_01_a', greyy, heyak, 'chess_char_6_08_a'];
   const encoreSchedule = route === 5 ? [2, 4, 6, 8] : route === 6 ? [2, 6, 8, 11] : [2, 5, 7, 10];
   const shapeSchedule = route === 7 ? [1, 4, 6, 8] : route === 8 ? [1, 6, 9, 12] : [1, 5, 7, 9];
-  const level = 1 + (encore ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
+  const shop = player.shop.level;
+  const owned = id => findUnit(data, player, id);
+  const hasHeyak = !!owned(heyak);
+  const level = !encore && useGuide ? shapeshifterShopLevel({ round: match.round, route, lp: player.lp, shop, hasHeyak,
+    hasFinisher: !!(owned(vivianna) || owned(berry) || owned('chess_char_4_02_a')),
+    findsTierFour: !!(owned(blackKey) || hasHeyak) }) :
+    1 + (encore ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
+  const hasBoard = player.allChess().length >= Math.min(4, player.deployCap);
+  if (useGuide && match.bondPlayable('visiShip') && match.round <= 9 && player.lp >= 10 &&
+      (!encore || hasBoard || player.bonds.visiShip?.active)) {
+    buy.unshift(archetto, shop >= 4 ? sandal : bridge);
+    if (shop >= 4 && !owned(sandal)) buy.push(bridge);
+  }
+  if (useGuide && shop >= 3 && (shop < 5 || !hasHeyak)) buy.push(blackKey);
   const plan = {
     bonds, buy,
     economy: { level, maxRefreshes: [5, 7].includes(route) ? 6 : [6, 8].includes(route) ? 9 : 7,
       reserve: [6, 8].includes(route) ? 2 : 1 },
   };
-  if (!encore) plan.items = { buy: drums, equip: [morph, ...drums].map(id => ({ id, target: ho })) };
+  if (!encore) plan.items = { buy: drums, equip: [morph, ...drums].map(id => ({ id, target: heyak })) };
   player._botSelf = { round: match.round, plan };
+}
+
+function equipGuidePair(match, player) {
+  if (!guideEnabled('shapeshifter') || player.bandId !== 'band_damaztic') return;
+  const data = player.gd || match.gd;
+  const hero = findUnit(data, player, heyak);
+  const archer = findUnit(data, player, archetto);
+  const intact = piece => piece && !(piece.items ?? []).some(item => item.id === morph);
+  const archerCanUse = (match.round < 9 || match.round >= 12 || hero) && intact(archer);
+  const target = intact(hero) ? hero : archerCanUse ? archer : null;
+  const sameDrum = target?.items?.some(item => drums.includes(item.id));
+  const spare = target ? data.equipSlots(target.id) - (target.items?.length ?? 0) : 0;
+  const held = player.itemCards();
+  const charm = held.find(item => item.id === morph);
+  const drum = held.find(item => drums.includes(item.id));
+  if (!target || !charm || spare < (sameDrum ? 1 : 2) || (!sameDrum && !drum)) return;
+  if (!sameDrum && !player.equip(drum.uid, target.uid)?.ok) return;
+  const carrier = player.find(target.uid)?.piece;
+  if (carrier?.items?.some(item => drums.includes(item.id))) player.equip(charm.uid, carrier.uid);
 }
 
 function buyTargetGear(match, player) {
@@ -109,11 +154,14 @@ function buyTargetGear(match, player) {
 
 function* phoneLoop(match, player, options) {
   buyTargetGear(match, player);
+  equipGuidePair(match, player);
   for (const step of buyLoopSteps(match, player, options)) {
     buyTargetGear(match, player);
+    equipGuidePair(match, player);
     yield step;
   }
   buyTargetGear(match, player);
+  equipGuidePair(match, player);
 }
 
 function* gravelCandidates(match, player, pieces, plans) {

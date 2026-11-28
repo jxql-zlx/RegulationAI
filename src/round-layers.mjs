@@ -27,8 +27,15 @@ export function summarizeRoundLayers(record) {
     }
   }
   for (const gain of trace.gains) {
-    const bucket = entry(gain.round, gain.pid).permanent;
+    const row = entry(gain.round, gain.pid);
+    const bucket = row.permanent;
     if (gain.add > 0) bucket[gain.bond] = (bucket[gain.bond] || 0) + gain.add;
+    const source = gain.sources?.findLast(it => it.kind === 'garrison' && it.id?.startsWith('chess_char_') &&
+      (it.event === 'SERVER_PREP_START' || it.event === 'SERVER_PREP_FIN'));
+    if (source && gain.add > 0) {
+      const phase = ((row.prepTraits ??= {})[source.id] ??= {})[source.event] ??= {};
+      phase[gain.bond] = (phase[gain.bond] ?? 0) + gain.add;
+    }
   }
   for (const snapshot of trace.temporary) entry(snapshot.round, snapshot.pid).temporary = snapshot.layers;
   for (const event of trace.iron ?? []) {

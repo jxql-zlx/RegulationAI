@@ -1,3 +1,5 @@
+import { archetto, bridge, guideEnabled, sandal, visionTraitLayers } from './guide-training.mjs';
+
 export const economyBonds = ['visiShip', 'miraShip'];
 const economyCards = ['chess_char_3_16_a', 'chess_char_2_17_a', 'chess_char_2_07_a', 'chess_char_2_11_a',
   'chess_char_2_19_a', 'chess_char_3_08_a', 'chess_char_3_17_a'];
@@ -27,7 +29,8 @@ export function supportGoals(match, player, data, plan, build) {
   const keep = [];
   if (develop) {
     for (const id of eco) {
-      const owned = economyCards.filter(base => data.chess(base)?.bonds?.includes(id));
+      const cards = match.round <= 10 && guideEnabled(build) ? [...economyCards, sandal] : economyCards;
+      const owned = cards.filter(base => data.chess(base)?.bonds?.includes(id));
       const current = new Set(owned.filter(base => held.has(base)));
       if (!player.bonds[id]?.active && current.size < 2) {
         extra.push(...owned.filter(base => !current.has(base) && data.chess(base).tier <= player.shop.level));
@@ -66,6 +69,12 @@ export function supportLineupBonus(info, bonds, pieces, data, build) {
     if (bond?.active) value += Math.min(11, remaining * (id === 'visiShip' ? 1.1 : 1.3));
   }
   const units = pieces.map(piece => data.chess(piece.id)).filter(Boolean);
+  if (guideEnabled(build) && bonds.visiShip?.active) {
+    const projected = units.reduce((sum, unit) =>
+      sum + visionTraitLayers(data.baseIdOf(unit.chessId), unit.isGolden, false), 0);
+    const weight = Math.max(0.4, 1 - (bonds.visiShip.layers ?? 0) / 160);
+    value += Math.min(22, projected * Math.min(8, remaining) * weight * 0.45);
+  }
   const sources = units.filter(unit => (unit.garrisonIds ?? []).some(id => {
     const trait = data.garrison(id);
     return trait?.eventType === 'IN_BATTLE' && trait.bb?.max_add_count_per_battle >= 6;
@@ -94,7 +103,7 @@ function layersOn(unit, wanted, bonds) {
   return unit ? unit.bonds.filter(id => wanted.has(id) && bonds[id]?.active).length : 0;
 }
 
-export function supportPositionValue(poses, paths, bonds, plan) {
+export function supportPositionValue(poses, paths, bonds, plan, build = null) {
   const byTile = new Map(poses.map(unit => [unit.tile, unit]));
   let value = 0;
   for (const unit of poses) {
@@ -107,8 +116,19 @@ export function supportPositionValue(poses, paths, bonds, plan) {
       const [r, c] = tile.split(',').map(Number);
       return Math.max(Math.abs(r - unit.at[0]), Math.abs(c - unit.at[1])) <= 1;
     };
-    if (unit.base === 'chess_char_3_16_a' || unit.base === 'chess_char_2_17_a') {
-      value += relevant(front) * (unit.base.endsWith('3_16_a') ? 7 : 4);
+    if (unit.base === archetto || unit.base === bridge) {
+      value += relevant(front) * (unit.base === archetto ? 7 : 4);
+    }
+    if (build && guideEnabled(build) && unit.base === archetto && front?.base === bridge &&
+        bonds.visiShip?.active && unit.layerBonds.has('visiShip') &&
+        neighbor(front, plan.dirOf(front.uid), 1) === unit.tile) {
+      const counts = visionTraitLayers(archetto, unit.rec.isGolden, false) + visionTraitLayers(bridge, front.rec.isGolden, false);
+      value += counts * Math.max(1.1, 2.6 - (bonds.visiShip.layers ?? 0) / 100);
+    }
+    if (build && guideEnabled(build) && unit.base === archetto && front?.base === sandal &&
+        bonds.visiShip?.active && unit.layerBonds.has('visiShip')) {
+      const extraVision = visionTraitLayers(archetto, unit.rec.isGolden, false);
+      value += extraVision * Math.max(0, 2 - (bonds.visiShip.layers ?? 0) / 45);
     }
     if (unit.base === 'chess_char_5_06_a') {
       const contact = Math.min(5, paths.filter(nearby).length);

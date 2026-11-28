@@ -47,7 +47,9 @@ test('a round keeps the bench, terrain, actual combat field and the source of ga
         board: [{ tile: '10,5', id: unit, items: [], direction: 'RIGHT', skill: 'skchr_heyak_1' }],
         hand: [{ id: 'chess_char_2_07_a', kind: 'chess' }] },
     ],
-    gains: [], temporary: [], fields: [battle, { ...battle, kind: 'unite' }],
+    gains: [{ pid, round: 9, bond: 'visiShip', add: 3, sources: [
+      { kind: 'garrison', id: 'chess_char_4_27_a', event: 'SERVER_PREP_FIN' },
+    ] }], temporary: [], fields: [battle, { ...battle, kind: 'unite' }],
     traits: [{ pid, round: 9, unit, bond: 'arcaneShip', added: 4 },
       { pid, round: 9, unit, skill: 'skchr_heyak_1' }],
   } };
@@ -56,5 +58,6 @@ test('a round keeps the bench, terrain, actual combat field and the source of ga
   assert.equal(round.board[0].skill, 'skchr_heyak_1');
   assert.deepEqual(round.bench, ['chess_char_2_07_a']);
   assert.deepEqual(round.traits[unit], { layers: { arcaneShip: 4 }, casts: { skchr_heyak_1: 1 } });
+  assert.deepEqual(round.prepTraits, { chess_char_4_27_a: { SERVER_PREP_FIN: { visiShip: 3 } } });
   assert.deepEqual(round.totals, { arcaneShip: 12 });
 });
