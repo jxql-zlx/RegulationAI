@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildLanes, buildRoutes, initialModel, validModel } from '../src/dachou-model.mjs';
-import { indomRedeployChance, lineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
+import { buildTargets, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
 import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
 import { advanceLane } from '../src/train-builds.mjs';
@@ -90,4 +90,13 @@ test('guide upgrades protect low LP and keep the tier-four shop until a core is 
   const shape = { route: 7, round: 9, lp: 20, shop: 4, findsTierFour: true, hasHeyak: false, hasFinisher: true };
   assert.equal(shapeshifterShopLevel(shape), 4);
   assert.equal(shapeshifterShopLevel({ ...shape, hasHeyak: true }), 5);
+});
+
+test('mech lineup values the three distinct core cards and only scores its two primary layer targets', () => {
+  const { iron, greyy, cloud, gravel } = mechCore;
+  const indom = { indomShip: { active: true } };
+  assert.equal(mechCoreLineupBonus([greyy, cloud, gravel], indom), 0);
+  assert.equal(mechCoreLineupBonus([iron, greyy, cloud, gravel, cloud], indom), mechCoreLineupBonus([iron, greyy, cloud, gravel], indom));
+  assert.ok(mechCoreLineupBonus([iron, greyy, cloud, gravel], indom) > mechCoreLineupBonus([iron, greyy, gravel], indom));
+  assert.deepEqual(Object.keys(buildTargets.mech).sort(), ['indomShip', 'skillfulShip']);
 });

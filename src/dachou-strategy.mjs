@@ -2,16 +2,15 @@ import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand,
 import { canPlace, parseKey, placeClass } from './board.js';
 import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
 import { archetto, blackKey, bridge, guideEnabled, heyak, holdMechAtTwo, sandal, shapeshifterShopLevel } from './guide-training.mjs';
+import { mechCore } from './formation-rules.mjs';
 
 export const mechBand = 'band_mech';
 const revised = process.env.REGULATION_FORMATIONS !== '0';
-const iron = 'chess_char_5_22_a';
-const gravel = 'chess_char_2_06_a';
+const { iron, greyy, cloud, gravel } = mechCore;
 const phones = ['chess_item_2_06_e_a', 'chess_item_2_06_e_b'];
 const gravelGear = ['chess_item_1_05_e_a', 'chess_item_1_05_e_b', 'chess_item_2_01_e_a', 'chess_item_2_01_e_b'];
 const flags = ['chess_item_4_04_e_a', 'chess_item_4_04_e_b'];
 const scopes = ['chess_item_3_02_e_a', 'chess_item_3_02_e_b'];
-const greyy = 'chess_char_2_14_a';
 const drums = ['chess_item_4_09_e_a', 'chess_item_4_09_e_b'];
 const morph = 'chess_item_6_03_e_a';
 const vivianna = 'chess_char_5_11_a';
@@ -51,14 +50,14 @@ function updatePlan(match, player, route) {
   const hold = match.round < data.bossRound && (useGuide ?
     player._guideMechExit === undefined && holdMechAtTwo({ round: match.round, release, lp: player.lp, elite, gravelCopies, indomDistinct }) :
     match.round < release && (!elite || route === 2));
-  const priorities = [['skillfulShip', 5], ['indomShip', 5], ['kazimierzShip', 4], ['preciShip', 4], ['ursusShip', 3], ['miraShip', 2]];
+  const priorities = [['skillfulShip', 5], ['indomShip', 5], ['kazimierzShip', 4], ['preciShip', 2], ['ursusShip', 3], ['miraShip', 2]];
   const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
   if (useGuide && !hold && player._guideMechExit === undefined) player._guideMechExit = match.round;
   const openAt = player._guideMechExit ?? (elite ? Math.min(release, match.round) : release);
   const target = Math.min(6, Math.max(2, 3 + match.round - openAt));
-  const buy = [greyy, gravel, 'chess_char_2_11_a', 'chess_char_3_26_a', 'chess_char_4_13_a'];
-  if (useGuide && indomDistinct < 3 && match.bondPlayable('indomShip')) buy.push('chess_char_1_10_a');
-  const keep = [iron, 'chess_char_5_22_b', gravel, 'chess_char_2_06_b', greyy, 'chess_char_2_14_b'];
+  const buy = [greyy, cloud, gravel, 'chess_char_3_26_a', 'chess_char_4_13_a'];
+  if (indomDistinct < 3 && match.bondPlayable('indomShip')) buy.push('chess_char_1_10_a');
+  const keep = Object.values(mechCore).flatMap(id => [id, data.chess(id)?.goldenId].filter(Boolean));
   const plan = {
     bonds, buy, keep,
     economy: hold ? { level: useGuide && match.round === 1 ? 1 : 2, holdLevel: true, maxRefreshes: refreshes, why: '追简易通讯机和砾' } :
@@ -90,19 +89,19 @@ function updateAlternative(match, player, route) {
     hasFinisher: !!(owned(vivianna) || owned(berry) || owned('chess_char_4_02_a')),
     findsTierFour: !!(owned(blackKey) || hasHeyak) }) :
     1 + (encore ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
-  const hasBoard = player.allChess().length >= Math.min(4, player.deployCap);
-  if (useGuide && match.bondPlayable('visiShip') && match.round <= 9 && player.lp >= 10 &&
-      (!encore || hasBoard || player.bonds.visiShip?.active)) {
+  if (!encore && useGuide && match.bondPlayable('visiShip') && match.round <= 9 && player.lp >= 10) {
     buy.unshift(archetto, shop >= 4 ? sandal : bridge);
     if (shop >= 4 && !owned(sandal)) buy.push(bridge);
   }
   if (useGuide && shop >= 3 && (shop < 5 || !hasHeyak)) buy.push(blackKey);
+  if (!encore && match.bondPlayable('lethaniaShip')) buy.unshift(blackKey, berry);
   const plan = {
     bonds, buy,
     economy: { level, maxRefreshes: [5, 7].includes(route) ? 6 : [6, 8].includes(route) ? 9 : 7,
       reserve: [6, 8].includes(route) ? 2 : 1 },
   };
-  if (!encore) plan.items = { buy: drums, equip: [morph, ...drums].map(id => ({ id, target: heyak })) };
+  if (!encore) plan.items = { buy: drums, keep: [morph], equip: drums.map(id => ({ id, target: heyak })) };
+  if (encore) plan.items = { keep: [morph] };
   player._botSelf = { round: match.round, plan };
 }
 
@@ -120,6 +119,7 @@ function equipGuidePair(match, player) {
   const charm = held.find(item => item.id === morph);
   const drum = held.find(item => drums.includes(item.id));
   if (!target || !charm || spare < (sameDrum ? 1 : 2) || (!sameDrum && !drum)) return;
+  if (!player._regulationMorphAllowed?.(target, charm, sameDrum ? null : drum)) return;
   if (!sameDrum && !player.equip(drum.uid, target.uid)?.ok) return;
   const carrier = player.find(target.uid)?.piece;
   if (carrier?.items?.some(item => drums.includes(item.id))) player.equip(charm.uid, carrier.uid);
@@ -130,7 +130,7 @@ function buyTargetGear(match, player) {
   const mech = findUnit(data, player, iron);
   if (!mech) return;
   const upgrades = player.shop.level === 2 && !data.isGolden(mech.id) ? phones : [];
-  const room = (mech.items?.length ?? 0) < 4;
+  const room = (mech.items?.length ?? 0) < data.equipSlots(mech.id);
   const replacement = mech.items?.find(piece => !scopes.includes(piece.id));
   let item = player.itemCards().find(piece => upgrades.includes(piece.id));
   if (!item && (room || replacement)) item = player.itemCards().find(piece => scopes.includes(piece.id));
@@ -138,8 +138,12 @@ function buyTargetGear(match, player) {
     const slot = player.shop.slots.findIndex(offer => offer && !offer.sold &&
       (upgrades.includes(offer.id) || (scopes.includes(offer.id) && (room || replacement || player.completesItemMerge(offer.id)))));
     if (slot < 0) {
-      if (!findUnit(data, player, greyy) || !data.isGolden(findUnit(data, player, greyy).id)) {
-        const source = player.shop.slots.findIndex(offer => offer && !offer.sold && offer.id === greyy);
+      const missing = [greyy, cloud, gravel].filter(id => !findUnit(data, player, id));
+      const target = missing.find(id => player.shop.slots.some(offer => offer && !offer.sold && offer.id === id));
+      const purchase = target ?? greyy;
+      const owned = findUnit(data, player, purchase);
+      if (!owned || !data.isGolden(owned.id)) {
+        const source = player.shop.slots.findIndex(offer => offer && !offer.sold && offer.id === purchase);
         if (source >= 0) player.buy(source);
       }
     } else {

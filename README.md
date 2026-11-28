@@ -52,8 +52,9 @@ node cli.mjs train-builds --from-builds 64000 --seed 67000 --stall 15
 node cli.mjs train-builds --from-builds 69000 --seed 71000 --stall 15
 node cli.mjs train-builds --from-builds 71000 --seed 73000 --stall 15
 node cli.mjs train-builds --from-builds 73000 --seed 75000 --stall 15
-node cli.mjs train-builds --seed 75000 --stall 15 --resume
-node cli.mjs play --profile encore-lane --model results/builds-75000/encore-lane/model.json --level 10 --seed 76000
+node cli.mjs train-builds --from-builds 75000 --seed 78000 --stall 15
+node cli.mjs train-builds --seed 78000 --stall 15 --resume
+node cli.mjs play --profile dachou-late --level 10 --seed 77104 --trace
 ```
 
 大丑、复奏精灵奥、大变奥精聚各有一套 531 参数模型、三种运营节奏和独立难度进度。训练会保留自然抽出的禁用盟约，检查点会按局记录地图、领袖、胜负、难度、隐藏奖励和逐回合盟约叠层。复奏的三个节奏都从第 2 回合起把二本纳入目标。每条线前三场新对局轮流试三种节奏，之后由网络选择，并间隔探索。
@@ -64,7 +65,9 @@ node cli.mjs play --profile encore-lane --model results/builds-75000/encore-lane
 
 华法琳在开战时把开技能叠层特性给正前一格。候选站位优先让她面向能频繁开技能、又覆盖本波来怪路线的核心干员。
 
-空弦和渡桥可以相向叠远见。寒檀也能担当远见搭档，她在休整开始与结束时分别触发；空弦可以面对寒檀继续叠远见，或转向需要叠精准等盟约的队友。大变在四本搜霍尔海雅、黑键等核心，持有鼓和同构体时优先成对装备，空弦可先接装备。大丑沿用原二本节奏。用环境变量 `REGULATION_GUIDE=off` 可以复跑修改前的策略。
+空弦和渡桥可以相向叠远见。寒檀也能担当远见搭档，她在休整开始与结束时分别触发；空弦可以面对寒檀继续叠远见，或转向需要叠精准等盟约的队友。复奏只主动争取精准、灵巧、奥术。大丑在二本优先找简易通讯机、承曦格雷伊、云迹和砾。布阵优先让大丑吃到灵巧，实战记录攻击时的增益。
+
+大变优先开莱塔尼亚，让黑键和纯烬艾雅法拉覆盖敌人实际容易被击倒的区域。黑键自带精准和莱塔尼亚，转职装备优先补能新增莱塔尼亚的其他干员。承曦格雷伊给精准狙击镜，车尔尼给莱塔尼亚小鼓，缪尔赛思给变形同构体。领袖回合的站位会比较输出覆盖，战报记录实际打到领袖的干员和伤害。设置环境变量 `REGULATION_GUIDE=off` 可关闭攻略中的可切换运营节奏。
 
 固定地图、难度、种子和运营节奏时，可以将环境变量 `REGULATION_SUPPORT` 设为 `0` 做整局对照。结果同时比较胜负、进入的回合和核心盟约存量。
 

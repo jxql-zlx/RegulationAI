@@ -52,6 +52,9 @@ test('a round keeps the bench, terrain, actual combat field and the source of ga
     ] }], temporary: [], fields: [battle, { ...battle, kind: 'unite' }],
     traits: [{ pid, round: 9, unit, bond: 'arcaneShip', added: 4 },
       { pid, round: 9, unit, skill: 'skchr_heyak_1' }],
+    ironAura: [{ pid, round: 9, attacks: 18, boosted: 15 }, { pid, round: 9, attacks: 8, boosted: 3 }],
+    bossHits: [{ pid, round: 9, id: unit, damage: 128.8 }],
+    equipmentGains: [{ pid, round: 9, item: 'chess_item_3_02_e_a', source: 'garrison' }],
   } };
   const round = summarizeRoundLayers(record)[0].players[pid];
   assert.equal(round.field.kind, 'normal');
@@ -59,5 +62,8 @@ test('a round keeps the bench, terrain, actual combat field and the source of ga
   assert.deepEqual(round.bench, ['chess_char_2_07_a']);
   assert.deepEqual(round.traits[unit], { layers: { arcaneShip: 4 }, casts: { skchr_heyak_1: 1 } });
   assert.deepEqual(round.prepTraits, { chess_char_4_27_a: { SERVER_PREP_FIN: { visiShip: 3 } } });
+  assert.deepEqual(round.ironAura, { attacks: 26, boosted: 18 });
+  assert.deepEqual(round.bossHits, [{ id: unit, damage: 129 }]);
+  assert.deepEqual(round.equipmentGains, [{ item: 'chess_item_3_02_e_a', source: 'garrison' }]);
   assert.deepEqual(round.totals, { arcaneShip: 12 });
 });

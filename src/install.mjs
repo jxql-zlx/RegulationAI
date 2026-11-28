@@ -73,6 +73,19 @@ export function registerFormation(source) {
       '  }',
       '  if ((defer || adaptive) && plans.length > 1) {',
     ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+    ['    const limits = adaptive ? { stage: 3, tickBudget: 6 *', [
+      '    const preferred = final ? ps._regulationPreferFormation?.(plans, rehChosen) : null;',
+      '    if (preferred?.length === 1) {',
+      '      yield* applyPlanSteps(m, ps, rehChosen, preferred[0]);',
+      '      return null;',
+      '    }',
+      '    plans = preferred ?? plans;',
+      '    const limits = adaptive ? { stage: 3, tickBudget: 6 *',
+    ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+    ['    for (const X of options) {', [
+      '    for (const X of options) {',
+      '      if (ps._regulationMorphAllowed && !ps._regulationMorphAllowed(P, morph, X)) continue;',
+    ].join(source.includes('\r\n') ? '\r\n' : '\n')],
   ];
   for (const [anchor, replacement] of patches) {
     if (source.includes(replacement)) continue;

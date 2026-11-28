@@ -43,6 +43,11 @@ export function summarizeRoundLayers(record) {
     const row = entry(round, pid);
     (row.iron ??= []).push(detail);
   }
+  for (const { round, pid, attacks, boosted } of trace.ironAura ?? []) {
+    const detail = (entry(round, pid).ironAura ??= { attacks: 0, boosted: 0 });
+    detail.attacks += attacks;
+    detail.boosted += boosted;
+  }
   for (const { round, pid, unit, added, bond, skill } of trace.traits ?? []) {
     const row = entry(round, pid);
     const detail = ((row.traits ??= {})[unit] ??= { layers: {}, casts: {} });
@@ -56,5 +61,11 @@ export function summarizeRoundLayers(record) {
     }
   }
   for (const { round, pid, ...outcome } of trace.outcomes ?? []) entry(round, pid).outcome = outcome;
+  for (const { round, pid, id, damage } of trace.bossHits ?? []) {
+    (entry(round, pid).bossHits ??= []).push({ id, damage: Math.round(damage) });
+  }
+  for (const { round, pid, item, source } of trace.equipmentGains ?? []) {
+    (entry(round, pid).equipmentGains ??= []).push({ item, source });
+  }
   return [...rounds].sort(([a], [b]) => a - b).map(([round, seats]) => ({ round, players: Object.fromEntries(seats) }));
 }

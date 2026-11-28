@@ -7,10 +7,20 @@ export function skillfulCovers(source, target, layers) {
 export const indomRedeployChance = layers => Math.min(1, 0.18 + 0.004 * Math.max(0, layers));
 export const scopeDistance = (from, to) => Math.hypot(from[0] - to[0], from[1] - to[1]) > 3;
 
+export const mechCore = Object.freeze({
+  iron: 'chess_char_5_22_a', greyy: 'chess_char_2_14_a', cloud: 'chess_char_2_11_a', gravel: 'chess_char_2_06_a',
+});
+
+export function mechCoreLineupBonus(ids, bonds) {
+  if (!ids.includes(mechCore.iron)) return 0;
+  return Number(ids.includes(mechCore.greyy)) * 24 + Number(ids.includes(mechCore.cloud)) * 38 +
+    Number(ids.includes(mechCore.gravel)) * (bonds.indomShip?.active ? 34 : 18);
+}
+
 export const buildTargets = Object.freeze({
   encore: { preciShip: [3, 104], skillfulShip: [2, 72], arcaneShip: [3, 99] },
-  mech: { indomShip: [3, 110], skillfulShip: [2, 76], preciShip: [3, 26] },
-  shapeshifter: { lethaniaShip: [3, 46], preciShip: [3, 76], arcaneShip: [3, 80], docShip: [3, 55] },
+  mech: { indomShip: [3, 130], skillfulShip: [2, 120] },
+  shapeshifter: { lethaniaShip: [3, 155], preciShip: [3, 62], arcaneShip: [3, 68], docShip: [3, 53] },
 });
 
 export function lineupBonus(build, bonds, ranged, hasMech) {
@@ -22,6 +32,9 @@ export function lineupBonus(build, bonds, ranged, hasMech) {
     value += bonus * (0.45 * members / wanted + (members === wanted && bond?.active ? 0.55 : 0));
   }
   if (build === 'encore' && bonds.preciShip?.tier >= 2) value += Math.min(ranged, 5) * 6;
+  if (build === 'shapeshifter' && bonds.lethaniaShip?.active) {
+    value += Math.max(0, Math.min(6, bonds.lethaniaShip.count) - 3) * 13;
+  }
   if (build === 'mech' && hasMech) value += 82;
   return value;
 }

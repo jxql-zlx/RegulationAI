@@ -28,7 +28,7 @@ export function supportGoals(match, player, data, plan, build) {
   const extra = [];
   const keep = [];
   if (develop) {
-    for (const id of eco) {
+    for (const id of build === 'encore' ? [] : eco) {
       const cards = match.round <= 10 && guideEnabled(build) ? [...economyCards, sandal] : economyCards;
       const owned = cards.filter(base => data.chess(base)?.bonds?.includes(id));
       const current = new Set(owned.filter(base => held.has(base)));
@@ -36,7 +36,7 @@ export function supportGoals(match, player, data, plan, build) {
         extra.push(...owned.filter(base => !current.has(base) && data.chess(base).tier <= player.shop.level));
       }
     }
-    if (live('deputShip') && (build !== 'shapeshifter' || player.shop.level >= 3)) {
+    if (build !== 'encore' && live('deputShip') && (build !== 'shapeshifter' || player.shop.level >= 3)) {
       const own = player.bonds.deputShip;
       if (!own?.active || (own.count === 2 && remaining >= 5)) extra.push(...deputCards);
     }
@@ -48,10 +48,10 @@ export function supportGoals(match, player, data, plan, build) {
       shortSkill(data, player, piece.id) >= 4 && data.chess(piece.id)?.bonds.some(id => player.bonds[id]?.active))) {
       extra.push(warfarin);
     }
-    for (const base of benchTraits) {
+    for (const base of build === 'encore' ? [] : benchTraits) {
       if (held.has(base)) keep.push(held.get(base).id);
     }
-    const priority = [...eco, ...(live('deputShip') ? ['deputShip'] : [])];
+    const priority = build === 'encore' ? [] : [...eco, ...(live('deputShip') ? ['deputShip'] : [])];
     for (const id of priority) if (!plan.bonds.some(bond => bond.id === id)) plan.bonds.push({ id, priority: 1 });
   }
   return { remaining, extra, keep, develop };
@@ -63,8 +63,8 @@ export function supportLineupBonus(info, bonds, pieces, data, build) {
   let value = 0;
   const active = Object.values(bonds).filter(bond => bond.active).length;
   const assist = bonds.deputShip;
-  if (assist?.active) value += Math.min(35, remaining * active * (assist.tier >= 2 ? 1.2 : 0.7));
-  for (const id of economyBonds) {
+  if (build !== 'encore' && assist?.active) value += Math.min(35, remaining * active * (assist.tier >= 2 ? 1.2 : 0.7));
+  for (const id of build === 'encore' ? [] : economyBonds) {
     const bond = bonds[id];
     if (bond?.active) value += Math.min(11, remaining * (id === 'visiShip' ? 1.1 : 1.3));
   }

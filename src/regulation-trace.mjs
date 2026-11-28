@@ -51,6 +51,7 @@ export function closeRoundTrace(match, player) {
   appendFileSync(traceFile, JSON.stringify({
     round: trace.round, seat: trace.seat, fundsBefore: trace.fundsBefore,
     fundsAfter: player.funds, level: player.shop.level, actions: trace.actions, board,
+    ...(trace.round === 1 ? { banned: [...(match.disabledBonds ?? [])].sort().map(id => ({ id, name: data.bond(id)?.name ?? id })) } : {}),
     bonds: Object.entries(player.bonds).filter(([, bond]) => bond.active).map(([id, bond]) => ({
       id, name: data.bond(id)?.name ?? id, tier: bond.tier,
     })),

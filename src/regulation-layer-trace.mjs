@@ -20,12 +20,27 @@ function traceTraits(battle, round, events, baseIdOf) {
   });
 }
 
-function traceIron(match, battle, round, events) {
+function traceIron(match, battle, round, events, auraRows) {
   const irons = new Map();
+  const aura = new Map();
   const pending = new WeakMap();
   const isIron = unit => unit?.kind === 'op' && match.gd.baseIdOf(unit.defId) === 'chess_char_5_22_a';
   battle.on('deploy', ({ unit }) => {
-    if (isIron(unit)) irons.set(unit.ownerId, unit);
+    if (isIron(unit)) {
+      irons.set(unit.ownerId, unit);
+      if (!aura.has(unit.ownerId)) {
+        const detail = { round, pid: unit.ownerId, attacks: 0, boosted: 0 };
+        aura.set(unit.ownerId, detail);
+        auraRows.push(detail);
+      }
+    }
+  });
+  battle.on('beforeAttack', ({ attacker }) => {
+    if (!isIron(attacker)) return;
+    const detail = aura.get(attacker.ownerId);
+    if (!detail) return;
+    detail.attacks++;
+    if (attacker.findBuff('bond:skillfulShip')) detail.boosted++;
   });
   battle.on('skillStart', ({ unit }) => {
     if (isIron(unit)) events.push({ round, pid: unit.ownerId, time: battle.time, kind: 'cast' });
@@ -58,9 +73,19 @@ export function traceLayers(match, record) {
   const snapshot = upstreamTrace(match, record);
   record.layerTrace.temporary = [];
   record.layerTrace.iron = [];
+  record.layerTrace.ironAura = [];
   record.layerTrace.traits = [];
   record.layerTrace.fields = [];
   record.layerTrace.outcomes = [];
+  record.layerTrace.bossHits = [];
+  const dispatch = match.dispatch;
+  record.layerTrace.equipmentGains = [];
+  match.dispatch = function (player, hook, event, ...args) {
+    if (hook === 'onGain' && event?.kind === 'item' && !event.preview) {
+      record.layerTrace.equipmentGains.push({ round: this.round, pid: player.playerId, item: event.piece.id, source: event.source });
+    }
+    return dispatch.call(this, player, hook, event, ...args);
+  };
   for (const player of match.players.values()) {
     const endPrep = player.endPrep;
     player.endPrep = function (...args) {
@@ -95,10 +120,22 @@ export function traceLayers(match, record) {
       if (id) field.enemies[id] = (field.enemies[id] ?? 0) + (spawn.count ?? 1);
     }
     record.layerTrace.fields.push(field);
+    if (field.kind === 'boss' || field.kind === 'hidden') {
+      const hitters = new Map();
+      battle.on('hpChanged', ({ credit, delta, target }) => {
+        if (!(delta < 0) || !target?.bossPool || credit?.kind !== 'op') return;
+        if (!hitters.has(credit)) {
+          const detail = { round: field.round, pid: credit.ownerId, id: credit.defId, damage: 0 };
+          hitters.set(credit, detail);
+          record.layerTrace.bossHits.push(detail);
+        }
+        hitters.get(credit).damage -= delta;
+      }, { priority: -2000 });
+    }
     traceTraits(battle, match.round, record.layerTrace.traits, id => match.gd.baseIdOf(id));
     if (match.order.some(player => [...player.board.values()].some(piece =>
       match.gd.baseIdOf(piece.id) === 'chess_char_5_22_a'))) {
-      traceIron(match, battle, match.round, record.layerTrace.iron);
+      traceIron(match, battle, match.round, record.layerTrace.iron, record.layerTrace.ironAura);
     }
     return battle;
   };
