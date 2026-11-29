@@ -94,6 +94,16 @@ test('each pace variant belongs to one independently trainable build', () => {
   for (const [profile, variants] of Object.entries(stackLanes)) assert.deepEqual(variants, buildLanes[normalLane(profile)]);
 });
 
+test('fixed-level training continues from a higher clear through losses and wins', () => {
+  let state = { level: 15, best: 20, wins: 0, losses: 0, stale: 19, status: 'running' };
+  for (const victory of [false, false, true, true, true]) {
+    state = advanceLane(state, { victory }, 20, 1, 'adjacent-levels', 15);
+    assert.equal(state.level, 15);
+    assert.equal(state.status, 'running');
+  }
+  assert.equal(state.best, 20);
+});
+
 test('a real merge, an encore pick and a core reward receive independent credit', () => {
   const promotions = [{ kind: 'merge', id: 'xingji', copies: 2 },
     { kind: 'reward', id: 'other' }, { kind: 'reward', id: 'diy', charId: 'core', encore: true }];

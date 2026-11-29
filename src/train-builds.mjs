@@ -28,11 +28,12 @@ function adjacentLevels(previous, level, limit) {
   return [...previous.slice(start), level];
 }
 
-export function advanceLane(state, result, limit, minLevel = 1, stallMode = 'best-clear') {
+export function advanceLane(state, result, limit, minLevel = 1, stallMode = 'best-clear', fixedLevel = null) {
   const advanced = curriculum(state, result.victory);
   const improved = result.victory && state.level > state.best;
   const best = improved ? state.level : state.best;
   const stale = improved ? 0 : state.stale + 1;
+  if (fixedLevel !== null) return { ...advanced, level: fixedLevel, best, stale, status: 'running' };
   const plateauLevels = stallMode === 'adjacent-levels' ? adjacentLevels(state.plateauLevels ?? [], state.level, limit) : null;
   const stalled = (plateauLevels?.length ?? stale) >= limit;
   return { ...advanced, level: Math.max(minLevel, advanced.level), best, stale,
@@ -67,7 +68,7 @@ function formationReward(result, bonds) {
 }
 
 export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed, fromBuilds, fromDachouBuilds,
-  stallMode = 'best-clear', includeStacks = false, onlyBuild, screenMechSeed, mechMinimumLevel = 1 }) {
+  stallMode = 'best-clear', includeStacks = false, onlyBuild, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null }) {
   if ([fromBuilds, fromDachouBuilds].includes(seed) || (fromSeed !== undefined && (fromBuilds ?? fromDachouBuilds) !== undefined)) {
     throw new Error('续训需使用新种子，并且只指定一个来源。');
   }
@@ -78,6 +79,7 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     const stacking = Object.hasOwn(stackLanes, profile);
     const filtered = normalLane(profile) === 'dachou-lane' && Boolean(screenMechSeed);
     const minLevel = filtered ? mechMinimumLevel : 1;
+    if (fixedLevel !== null && fixedLevel < minLevel) throw new Error(`${profile} 需要规程 ${minLevel} 或以上。`);
     const dir = join(folder, profile);
     mkdirSync(dir, { recursive: true });
     const checkpoint = join(dir, 'checkpoint.json');
@@ -97,7 +99,8 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
       throw new Error(`找不到 ${profile} 的来源检查点。`);
     }
     if (old && !resume) throw new Error(`${profile} 已有训练记录，请用 --resume。`);
-    if (old && (old.limit !== limit || (old.stallMode ?? 'best-clear') !== stallMode || !validModel(old.model, variants.length))) {
+    if (old && (old.limit !== limit || (old.stallMode ?? 'best-clear') !== stallMode ||
+        (old.fixedLevel ?? null) !== fixedLevel || !validModel(old.model, variants.length))) {
       throw new Error(`${profile} 检查点与本次设置不一致。`);
     }
     if (parent && (parent.profile !== (warmStart ? normalLane(profile) : profile) || !validModel(parent.model, variants.length))) {
@@ -109,11 +112,15 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
       warmStart ? { level: parent.state.level, wins: parent.state.wins, losses: parent.state.losses, best: 0, stale: 0, status: 'running' } :
         { ...parent.state, stale: 0, plateauLevels: undefined, status: parent.state.best === 20 ? 'cleared' : 'running' } :
       { level: Math.max(minLevel, prior?.startLevel ?? level), wins: 0, losses: 0, best: 0, stale: 0, status: 'running' });
+    if (!old && fixedLevel !== null) {
+      state = { level: fixedLevel, best: state.best, wins: 0, losses: 0, stale: 0, status: 'running' };
+    }
     if (!old && prior && !stacking && !filtered) {
       for (const item of prior.steps) {
+        if (fixedLevel !== null && item.level !== fixedLevel) continue;
         const result = item.alternatives.find(x => x.profile === variants[0]);
         if (!result || item.level !== state.level || state.status !== 'running') break;
-        state = advanceLane(state, result, limit, minLevel, stallMode);
+        state = advanceLane(state, result, limit, minLevel, stallMode, fixedLevel);
         const record = { ...result, seed: item.seed, level: item.level, stageId: item.stageId, bossId: item.bossId,
           banned: item.banned, input: item.input, route: variants[0], inherited: true, next: state };
         history.push(record);
@@ -124,7 +131,8 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     const objective = stacking ? 'stack' : 'clear';
     const start = old?.start ?? state;
     let seedCursor = old?.seedCursor ?? seed;
-    const save = () => writeAtomically(checkpoint, JSON.stringify({ profile, objective, seed, limit, stallMode, fromBuilds: source,
+    const save = () => writeAtomically(checkpoint, JSON.stringify({ profile, objective, seed, limit, stallMode,
+      ...(fixedLevel !== null && { fixedLevel }), fromBuilds: source,
       filtered, seedCursor, start, state, model, history }));
     save();
     console.log(JSON.stringify({ profile, event: 'start', matches: history.length, ...state }));
@@ -156,7 +164,7 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
             stageId: opening.stageId, bossId: opening.bossId, ...opening.mech }))) {
         throw new Error(`种子 ${matchSeed} 的大丑资格和正式模拟不一致。`);
       }
-      const next = advanceLane(state, result, limit, minLevel, stallMode);
+      const next = advanceLane(state, result, limit, minLevel, stallMode, fixedLevel);
       const formationBonus = formationReward(result, opening.possible);
       const layerScore = stackTrainingReward(result, opening.possible);
       const layerReward = layerRewardFor(layerScore.raw, result.victory, stacking);

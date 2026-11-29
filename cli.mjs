@@ -28,6 +28,7 @@ const { positionals, values } = parseArgs({
     'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, 'from-dachou-builds': { type: 'string' },
     stall: { type: 'string' }, 'stall-mode': { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
+    'fixed-level': { type: 'boolean' },
     'only-build': { type: 'string' },
     'round-three-slot': { type: 'string' }, 'opening-bounty': { type: 'boolean' },
   },
@@ -148,10 +149,11 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--from-dachou-builds N] [--stall N] [--stall-mode best-clear|adjacent-levels] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--from-dachou-builds N] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
+  if (values['fixed-level'] && command !== 'train-builds') throw new Error('--fixed-level 只支持 train-builds。');
   if (command === 'setup') return setup();
   if (values['stack-policy'] && values['hybrid-policy']) throw new Error('请在叠层优先和混合打法中选择一种。');
   installStrategy(host);
@@ -167,7 +169,7 @@ async function main() {
   }
   const level = integer('level', ['train-dachou', 'train-builds'].includes(command) ? 1 : 5, 1, 20);
   const seed = integer('seed', 7300, 1, 2 ** 31 - 100_000);
-  const games = integer('games', command === 'train-dachou' ? 12 : command === 'tune' ? 8 : 1, 1, 1000);
+  const games = integer('games', values['fixed-level'] ? 20 : command === 'train-dachou' ? 12 : command === 'tune' ? 8 : 1, 1, 1000);
   const jobs = integer('jobs', 2, 1, 16);
   const options = { level, seed, games, jobs };
   if (values.trace && (command !== 'play' || games !== 1)) throw new Error('--trace 只支持 play --games 1。');
@@ -179,7 +181,9 @@ async function main() {
     const stallMode = values['stall-mode'] ?? 'best-clear';
     if (!['best-clear', 'adjacent-levels'].includes(stallMode)) throw new Error('--stall-mode 必须是 best-clear 或 adjacent-levels。');
     const { screenMechSeed, mechMinimumLevel } = await import(pathToFileURL(join(host, 'tools', 'ai', 'mech-scout.mjs')));
-    const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games, screenMechSeed, mechMinimumLevel,
+    const fixedLevel = values['fixed-level'] ? level : null;
+    const training = await trainBuilds({ ...options, games: fixedLevel === null && values.games === undefined ? null : games,
+      fixedLevel, screenMechSeed, mechMinimumLevel,
       limit: integer('stall', stallMode === 'adjacent-levels' ? 20 : 15, 1, 1000), stallMode, fromSeed, fromBuilds, fromDachouBuilds,
       results: resultFolder, run: benchmark, resume: values.resume,
       includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });
