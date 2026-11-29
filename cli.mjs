@@ -25,7 +25,8 @@ const { positionals, values } = parseArgs({
     host: { type: 'string' }, level: { type: 'string' }, seed: { type: 'string' }, games: { type: 'string' },
     jobs: { type: 'string' }, profile: { type: 'string' }, candidates: { type: 'string' },
     port: { type: 'string' }, trace: { type: 'boolean' }, resume: { type: 'boolean' }, model: { type: 'string' },
-    'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, stall: { type: 'string' }, help: { type: 'boolean' },
+    'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, 'from-dachou-builds': { type: 'string' },
+    stall: { type: 'string' }, 'stall-mode': { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
     'only-build': { type: 'string' },
     'round-three-slot': { type: 'string' }, 'opening-bounty': { type: 'boolean' },
@@ -147,7 +148,7 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--stall N] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--from-dachou-builds N] [--stall N] [--stall-mode best-clear|adjacent-levels] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
@@ -174,9 +175,13 @@ async function main() {
   if (command === 'train-builds') {
     const fromSeed = values['from-seed'] === undefined ? undefined : integer('from-seed', 0, 1, 2 ** 31 - 100_000);
     const fromBuilds = values['from-builds'] === undefined ? undefined : integer('from-builds', 0, 1, 2 ** 31 - 100_000);
+    const fromDachouBuilds = values['from-dachou-builds'] === undefined ? undefined : integer('from-dachou-builds', 0, 1, 2 ** 31 - 100_000);
+    const stallMode = values['stall-mode'] ?? 'best-clear';
+    if (!['best-clear', 'adjacent-levels'].includes(stallMode)) throw new Error('--stall-mode 必须是 best-clear 或 adjacent-levels。');
     const { screenMechSeed, mechMinimumLevel } = await import(pathToFileURL(join(host, 'tools', 'ai', 'mech-scout.mjs')));
     const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games, screenMechSeed, mechMinimumLevel,
-      limit: integer('stall', 15, 1, 1000), fromSeed, fromBuilds, results: resultFolder, run: benchmark, resume: values.resume,
+      limit: integer('stall', stallMode === 'adjacent-levels' ? 20 : 15, 1, 1000), stallMode, fromSeed, fromBuilds, fromDachouBuilds,
+      results: resultFolder, run: benchmark, resume: values.resume,
       includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });
     console.log(JSON.stringify(training));
     return;

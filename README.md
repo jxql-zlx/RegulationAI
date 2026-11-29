@@ -62,6 +62,7 @@ node cli.mjs play --profile shapeshifter-stack --model results/builds-80000/shap
 node cli.mjs play --profile shapeshifter-lane --model results/builds-80000/shapeshifter-lane/model.json --level 11 --seed 81000 --hybrid-policy
 node cli.mjs play --profile dachou-late --level 10 --seed 77104 --trace
 node cli.mjs train-builds --seed 84000 --level 5 --only-build dachou --stack-lanes --stall 15
+node cli.mjs train-builds --from-builds 82000 --from-dachou-builds 84000 --seed 86000 --stack-lanes --stall-mode adjacent-levels --stall 20
 node cli.mjs play --profile encore --level 7 --seed 84012 --opening-bounty --round-three-slot 1
 ```
 
@@ -93,7 +94,7 @@ node cli.mjs play --profile encore --level 7 --seed 84012 --opening-bounty --rou
 
 固定地图、难度、种子和运营节奏时，可以将环境变量 `REGULATION_SUPPORT` 设为 `0` 做整局对照。结果同时比较胜负、进入的回合和核心盟约存量。
 
-连续 15 局未首次通关一个更高难度就停下。规程 20 首次通关记为登顶。各训练线可以单独结束，整体等待所有路线走到各自终点。`--from-seed` 可以继承已保存的同打法、符合本线升降顺序的对局。`--from-builds` 继承上批各线的历史、权重、难度和连胜连败，停滞计数从零开始。省略 `--games` 会一直跑到停训条件，显式指定时会限制本次新运行的局数。
+`--stall-mode adjacent-levels --stall 20` 在连续 20 局实际打过的难度落在同一档或两个相邻档时停训。若打到第三档，保留仍落在相邻两档的连续尾段。默认的 `best-clear` 模式连续 15 局未首通更高难度时停训。规程 20 首次通关记为登顶。各训练线可以单独结束，整体等待所有路线走到各自终点。`--from-seed` 可以继承已保存的同打法、符合本线升降顺序的对局。`--from-builds` 继承上批各线的历史、权重、难度和连胜连败，停滞计数从零开始。`--from-dachou-builds` 可以为大丑两条线指定独立的合格对局断点。省略 `--games` 会一直跑到停训条件，显式指定时会限制本次新运行的局数。
 
 ## 在完整网页模拟器使用
 

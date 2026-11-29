@@ -18,6 +18,28 @@ test('the plateau counts every consecutive match without a new clear', () => {
   assert.equal(lost.best, 11);
 });
 
+test('the adjacent-level plateau stops on the twentieth match within the same two levels', () => {
+  let state = { level: 12, best: 12, wins: 0, losses: 0, stale: 100, status: 'running' };
+  const advance = won => { state = advanceLane(state, { victory: won }, 20, 1, 'adjacent-levels'); };
+  for (let match = 0; match < 19; match++) advance(state.level === 11);
+  assert.equal(state.status, 'running');
+  assert.equal(state.plateauLevels.length, 19);
+  advance(state.level === 11);
+  assert.equal(state.status, 'stalled');
+  assert.deepEqual([...new Set(state.plateauLevels)].sort((a, b) => a - b), [11, 12]);
+});
+
+test('entering a third level retains only the compatible suffix of played levels', () => {
+  const state = { level: 13, wins: 0, losses: 0, best: 12, stale: 19, plateauLevels: [12, 11, 12, 12] };
+  const next = advanceLane(state, { victory: true }, 20, 1, 'adjacent-levels');
+  assert.deepEqual(next.plateauLevels, [12, 12, 13]);
+  assert.equal(next.status, 'running');
+  const pinned = advanceLane({ ...state, level: 5, losses: 1, plateauLevels: Array(19).fill(5) },
+    { victory: false }, 20, 5, 'adjacent-levels');
+  assert.equal(pinned.level, 5);
+  assert.equal(pinned.status, 'stalled');
+});
+
 test('opening screening keeps rejected seeds out of the curriculum', () => {
   const checked = [];
   const pick = nextMechOpening((level, seed) => {
