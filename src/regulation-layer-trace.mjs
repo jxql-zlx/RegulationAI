@@ -96,6 +96,15 @@ function traceIron(match, battle, round, events, auraRows, scopeRows) {
 
 export function traceLayers(match, record) {
   const snapshot = upstreamTrace(match, record);
+  const applyCard = match._applyCard;
+  match._applyCard = function (player, index) {
+    const card = this.sp?.cards[index];
+    if (this.isSolo && this.round === 3 && card?.kind === 'bounty') {
+      record.roundThreeDraft = { index, offers: this.sp.cards.filter(item => item?.kind === 'bounty' && this.spCardAvailable(item))
+        .map(({ idx, enemyKey, coin, count, payout, rounds, tier }) => ({ idx, enemyKey, coin, count, payout, rounds, tier })) };
+    }
+    return applyCard.call(this, player, index);
+  };
   record.layerTrace.temporary = [];
   record.layerTrace.iron = [];
   record.layerTrace.ironAura = [];
@@ -139,6 +148,7 @@ export function traceLayers(match, record) {
     };
     const endPrep = player.endPrep;
     player.endPrep = function (...args) {
+      if (match.round === 3 && this._regulationOpeningBounty) record.roundThreeDraft = this._regulationOpeningBounty;
       const from = record.layerTrace.snapshots.length;
       const placements = () => new Map([...this.board.values()].map(piece => {
         const chess = this.gd.chess(piece.id);

@@ -12,6 +12,15 @@ export const chooseLayerFirst = (policy, hasWave, round, bossRound, lp) =>
 export const mechCore = Object.freeze({
   iron: 'chess_char_5_22_a', greyy: 'chess_char_2_14_a', cloud: 'chess_char_2_11_a', gravel: 'chess_char_2_06_a',
 });
+export const mechBonds = Object.freeze(['skillfulShip', 'indomShip', 'kazimierzShip']);
+
+export function duplicateMechBonus(ids, bonds) {
+  const { iron, gravel, cloud } = mechCore;
+  const copies = id => Number(ids.filter(base => base === id).length >= 2);
+  const skillful = bonds.skillfulShip?.active ? copies(cloud) * 38 : 0;
+  const indom = ids.includes(iron) && bonds.indomShip?.active ? copies(gravel) * (bonds.indomShip.tier >= 2 ? 46 : 22) : 0;
+  return skillful + indom;
+}
 
 export function mechCoreLineupBonus(ids, bonds) {
   if (!ids.includes(mechCore.iron)) return 0;

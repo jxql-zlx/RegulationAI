@@ -43,12 +43,26 @@ export function installStrategy(host) {
   const original = readFileSync(registry, 'utf8');
   const registered = registerStrategy(original);
   for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
-    'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'guide-training.mjs']) {
+    'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'guide-training.mjs', 'mech-opening.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }
   const bot = join(match, 'bot.js');
   installFile(bot, Buffer.from(registerFormation(readFileSync(bot, 'utf8'))));
+  const scout = join(host, 'tools', 'ai', 'mech-scout.mjs');
+  installFile(scout, readFileSync(new URL('./mech-scout.mjs', import.meta.url)));
+  const choices = join(match, 'choices.js');
+  const draft = readFileSync(choices, 'utf8');
+  const draftAnchor = '\nfunction bountyDraftCards(';
+  const draftExport = '\nexport function bountyDraftCards(';
+  if (!draft.includes(draftExport) && draft.split(draftAnchor).length !== 2) throw new Error('模拟器悬赏接口与 v0.4.0 不匹配。');
+  installFile(choices, Buffer.from(draft.replace(draftAnchor, draftExport)));
+  const advisor = join(match, 'aiPlan.js');
+  const anchor = '  if (!gd.chess(id) || gd.isGolden(id) || ownsElite(m, ps, id)) return false;';
+  const copy = '  if (!gd.chess(id) || gd.isGolden(id) || (ownsElite(m, ps, id) && !ps._regulationWantsCopy?.(id))) return false;';
+  const advice = readFileSync(advisor, 'utf8');
+  if (!advice.includes(copy) && advice.split(anchor).length !== 2) throw new Error('模拟器抓同名牌接口与 v0.4.0 不匹配。');
+  installFile(advisor, Buffer.from(advice.replace(anchor, copy)));
   const rehearsal = join(host, 'server', 'sim', 'rehearsal.js');
   installFile(rehearsal, Buffer.from(registerStackRehearsal(readFileSync(rehearsal, 'utf8'))));
   const basics = join(match, 'player', 'basics.js');

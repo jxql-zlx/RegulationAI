@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chooseProfile, summarize } from './src/evaluate.mjs';
 import { installLayerTrace, installStrategy, layerBench, regulationVersion, upstream, upstreamFolder, writeAtomically } from './src/install.mjs';
@@ -28,6 +28,7 @@ const { positionals, values } = parseArgs({
     'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, stall: { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
     'only-build': { type: 'string' },
+    'round-three-slot': { type: 'string' }, 'opening-bounty': { type: 'boolean' },
   },
 });
 const command = positionals[0];
@@ -83,7 +84,7 @@ function modelPath(profile, explicit) {
 }
 
 async function benchmark({ profile, seed, games, level, label, jobs, trace = false, returnRecords = false, openingDir = '',
-  weightsPath, stacking = false, hybrid = false }) {
+  weightsPath, stacking = false, hybrid = false, roundThreeSlot, openingBounty = false }) {
   if (!existsSync(join(host, 'tools', 'botbench.mjs'))) throw new Error('模拟器缺少 tools/botbench.mjs，请使用源码包。');
   const config = `solo:mode_single_${level}`;
   mkdirSync(resultFolder, { recursive: true });
@@ -94,7 +95,9 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
   const strategy = profile === 'legacy' ? profile : bot;
   const env = { ...process.env, REGULATION_AI_PROFILE: profile === 'legacy' ? 'draft' : profile,
     REGULATION_AI_TRACE: trace ? traceTemporary : '', REGULATION_DACHOU_OPENINGS: openingDir,
-    REGULATION_DACHOU_MODEL: modelPath(profile, weightsPath), REGULATION_STACK_POLICY: stacking ? 'layers' : hybrid ? 'hybrid' : '' };
+    REGULATION_DACHOU_MODEL: modelPath(profile, weightsPath), REGULATION_STACK_POLICY: stacking ? 'layers' : hybrid ? 'hybrid' : '',
+    REGULATION_OPENING_BOUNTY: openingBounty ? '1' : '' };
+  if (roundThreeSlot !== undefined) env.REGULATION_ROUND_THREE_SLOT = String(roundThreeSlot);
   try {
     await execute(process.execPath, [layerBench, '--version', regulationVersion, '--configs', config,
       '--bot', strategy, '--seed', String(seed), '--seeds', String(games), '--jobs', String(jobs), '--json', temporary, '--quiet', '--layers'],
@@ -144,7 +147,7 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--stall N] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--stall N] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
@@ -171,14 +174,16 @@ async function main() {
   if (command === 'train-builds') {
     const fromSeed = values['from-seed'] === undefined ? undefined : integer('from-seed', 0, 1, 2 ** 31 - 100_000);
     const fromBuilds = values['from-builds'] === undefined ? undefined : integer('from-builds', 0, 1, 2 ** 31 - 100_000);
-    const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games,
+    const { screenMechSeed, mechMinimumLevel } = await import(pathToFileURL(join(host, 'tools', 'ai', 'mech-scout.mjs')));
+    const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games, screenMechSeed, mechMinimumLevel,
       limit: integer('stall', 15, 1, 1000), fromSeed, fromBuilds, results: resultFolder, run: benchmark, resume: values.resume,
       includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });
     console.log(JSON.stringify(training));
     return;
   }
   if (command === 'train-dachou') {
-    const training = await trainDachou({ ...options, results: resultFolder, run: benchmark, resume: values.resume });
+    const { screenMechSeed, mechMinimumLevel } = await import(pathToFileURL(join(host, 'tools', 'ai', 'mech-scout.mjs')));
+    const training = await trainDachou({ ...options, results: resultFolder, run: benchmark, resume: values.resume, screenMechSeed, mechMinimumLevel });
     console.log(JSON.stringify(training));
     return;
   }
@@ -186,8 +191,11 @@ async function main() {
   const profile = getProfile();
   const stacking = Boolean(values['stack-policy']);
   const hybrid = Boolean(values['hybrid-policy']);
-  await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, stacking, hybrid,
-    label: `play-${level}-${seed}-${games}-${profile}${stacking ? '-stack-policy' : hybrid ? '-hybrid-policy' : ''}` });
+  const roundThreeSlot = values['round-three-slot'] === undefined ? undefined : integer('round-three-slot', undefined, 0, 15);
+  const openingBounty = Boolean(values['opening-bounty']);
+  const draftLabel = (openingBounty ? '-opening-bounty' : '') + (roundThreeSlot === undefined ? '' : `-r3-${roundThreeSlot}`);
+  await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, stacking, hybrid, roundThreeSlot, openingBounty,
+    label: `play-${level}-${seed}-${games}-${profile}${stacking ? '-stack-policy' : hybrid ? '-hybrid-policy' : ''}${draftLabel}` });
 }
 
 main().catch(error => {

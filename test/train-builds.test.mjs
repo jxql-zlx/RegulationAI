@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildLanes, buildRoutes, initialModel, normalLane, stackLanes, validModel } from '../src/dachou-model.mjs';
-import { buildTargets, chooseLayerFirst, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
+import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
 import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
 import { layerMilestoneBonus, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
-import { advanceLane } from '../src/train-builds.mjs';
+import { advanceLane, nextMechOpening } from '../src/train-builds.mjs';
 
 test('the plateau counts every consecutive match without a new clear', () => {
   const initial = { level: 11, best: 11, wins: 0, losses: 0, stale: 13, status: 'running' };
@@ -16,6 +16,27 @@ test('the plateau counts every consecutive match without a new clear', () => {
   assert.equal(lost.stale, 15);
   assert.equal(lost.status, 'stalled');
   assert.equal(lost.best, 11);
+});
+
+test('opening screening keeps rejected seeds out of the curriculum', () => {
+  const checked = [];
+  const pick = nextMechOpening((level, seed) => {
+    checked.push([level, seed]);
+    return { seed, eligible: seed === 226 };
+  }, 5, 224);
+  assert.deepEqual(checked, [[5, 224], [5, 225], [5, 226]]);
+  assert.equal(pick.seed, 226);
+  assert.equal(advanceLane({ level: 5, best: 5, stale: 4, wins: 0, losses: 1 }, { victory: false }, 15, 5).level, 5);
+});
+
+test('duplicate gravel and cloud contribute only with their respective bond active', () => {
+  const { iron, gravel, cloud } = mechCore;
+  const board = [iron, gravel, gravel, cloud, cloud];
+  const active = { skillfulShip: { active: true }, indomShip: { active: true, tier: 2 } };
+  assert.equal(duplicateMechBonus(board, {}), 0);
+  assert.equal(duplicateMechBonus(board, { skillfulShip: active.skillfulShip }), 38);
+  assert.equal(duplicateMechBonus(board, active), 84);
+  assert.equal(duplicateMechBonus([iron, gravel, cloud], active), 0);
 });
 
 test('a first clear resets the plateau and a level 20 clear finishes the lane', () => {

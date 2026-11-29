@@ -1,14 +1,17 @@
 import { ADAPTIVE_BOT, adaptiveArrangeSteps } from './botAdaptive.js';
-import { botBandWeights, botPickBand, botUseCommand, createBotPrepSteps, engineFor } from './bot.js';
+import { botBandWeights, botPickBand, botUseCommand, bountyKillChance, createBotPrepSteps, engineFor } from './bot.js';
 import { defineBotStrategy, LEGACY_BOT } from './botStrategyContract.js';
 import { profiles, shouldUpgrade, weightedBand } from './regulation-policy.mjs';
 import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, stackLanes, validModel } from './dachou-model.mjs';
-import { buildForRoute, endDachou, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
+import { buildForRoute, endDachou, mechBand, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
 import { buildTargets } from './formation-rules.mjs';
 import { buildCoreCards, wisadel } from './guide-training.mjs';
+import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
+import { bountyDraftCards } from './choices.js';
+import { createRng, deriveSeed } from '../sim/rng.js';
 
 function bringWisadel(match, player) {
   const limits = match.gd.diyBringLimits;
@@ -75,6 +78,23 @@ const prep = profile.shopping ? createBotPrepSteps({ arrangeSteps: adaptiveArran
 const usesCustomShopping = match => profile.shopping && match.round <= (profile.shopThrough ?? Infinity);
 const usesDachou = player => routeByPlayer.has(player) && player.bandId === openingBand(routeByPlayer.get(player));
 
+function pickOtherBand(match, player) {
+  const { forced, pairs } = botBandWeights(match, player);
+  if (forced && forced !== mechBand) return botPickBand(match, player);
+  const options = pairs.filter(([id]) => id !== mechBand && !match.bandTaken(id, player.playerId));
+  return weightedBand(options, id => match.gd.bandBondIds(id), profile, () => match.rngBots()) ?? options[0]?.[0];
+}
+
+function openingBountyProbe(match, player) {
+  if (process.env.REGULATION_OPENING_BOUNTY !== '1' || !match.isSolo || match.round !== 3 ||
+      match.gd.spRounds().includes(3) || player._regulationOpeningBounty) return;
+  const rng = createRng(deriveSeed(match.seed, 'regulation-opening-bounty'));
+  const cards = bountyDraftCards(match.gd, rng, 3, { bountyDraft: 'initial' }, 3).map((card, idx) => ({ ...card, idx }));
+  if (!cards.length) return;
+  const index = REGULATION_LOCAL_AI.pickCard(match, player, cards, cards.map(card => card.idx));
+  if (match.addBounty(player, cards[index])) player._regulationOpeningBounty = { index, offers: cards, practice: true };
+}
+
 export const REGULATION_LOCAL_AI = defineBotStrategy({
   id: 'regulation-local',
   base,
@@ -86,16 +106,23 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
       const disabled = [...(match.disabledBonds || [])].sort();
       const input = openingFeatures(level, match.stageId, match.bossId, disabled);
-      const picked = lane ? lane[chooseRoute(model, input)] : model ? routes[chooseRoute(model, input, routeMask(disabled))] : profileName;
+      const mech = mechOpening(match, disabled);
+      const mask = routeMask(disabled);
+      if (!mech.eligible) mask.fill(false, 0, 3);
+      const picked = lane ? lane[chooseRoute(model, input)] :
+        model ? routes[mask.some(Boolean) ? chooseRoute(model, input, mask) : -1] : profileName;
       const route = buildRoutes.indexOf(picked);
-      routeByPlayer.set(player, route);
+      const build = route >= 0 ? buildForRoute(route) : null;
+      const allowed = build && (build !== 'mech' || mech.eligible);
+      if (allowed) routeByPlayer.set(player, route);
       if (openingDir) {
         const banned = disabled.map(id => ({ id, name: data.bond(id)?.name || id }));
-        const possible = Object.keys(buildTargets[buildForRoute(route)]).filter(id => match.bondPlayable(id));
+        const possible = Object.keys(buildTargets[build] ?? {}).filter(id => match.bondPlayable(id));
         writeFileSync(join(openingDir, `${match.seed}.json`), JSON.stringify({ level, seed: match.seed,
           stageId: match.stageId, bossId: match.bossId, disabled, banned, possible, input, route: picked,
-          coreCards: buildCoreCards[buildForRoute(route)] }));
+          coreCards: buildCoreCards[build], mech }));
       }
+      if (!allowed) return pickOtherBand(match, player);
       const band = selectOpening(match, player, route, botPickBand);
       if (band === openingBand(route)) {
         player._regulationDeployCap = 8;
@@ -105,10 +132,28 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
     }
     const { forced, pairs } = botBandWeights(match, player);
     if (forced) return botPickBand(match, player);
-    const eligible = pairs.filter(([id]) => !match.bandTaken(id, player.playerId));
-    return weightedBand(eligible, id => data.bandBondIds(id), profile, () => match.rngBots()) ?? botPickBand(match, player);
+    const mech = mechOpening(match);
+    const eligible = pairs.filter(([id]) => !match.bandTaken(id, player.playerId) && (id !== mechBand || mech.eligible));
+    return weightedBand(eligible, id => data.bandBondIds(id), profile, () => match.rngBots()) ??
+      (mech.eligible ? botPickBand(match, player) : pickOtherBand(match, player));
+  },
+  pickCard(match, player, cards, available) {
+    if (match.round !== 3 || !match.isSolo) return base.pickCard(match, player, cards, available);
+    const bounties = available.filter(index => cards[index]?.kind === 'bounty');
+    const override = Number(process.env.REGULATION_ROUND_THREE_SLOT || '-1');
+    if (Number.isInteger(override) && bounties.includes(override)) return override;
+    if (player.bandId === mechBand && usesDachou(player) && player.lp >= 10) {
+      const candidates = bounties.filter(index => !cannotHitWithMech(match.gd, cards[index].enemyKey));
+      const rich = candidates.map(index => ({ index, card: cards[index], chance: bountyKillChance(match, player, cards[index]) }))
+        .filter(it => it.chance >= 0.38)
+        .sort((a, b) => b.card.coin - a.card.coin || b.chance - a.chance);
+      if (rich.length) return rich[0].index;
+      if (candidates.length) return base.pickCard(match, player, cards, candidates);
+    }
+    return base.pickCard(match, player, cards, available);
   },
   *prepBegin(match, player, options) {
+    openingBountyProbe(match, player);
     openRoundTrace(match, player);
     if (usesDachou(player)) return yield* startDachou(match, player, options, routeByPlayer.get(player));
     if ((player.gd || match.gd).config.version?.id !== regulation || !usesCustomShopping(match)) {

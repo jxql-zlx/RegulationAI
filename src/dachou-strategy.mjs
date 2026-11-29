@@ -200,9 +200,11 @@ function buyTargetGear(match, player) {
     if (slot < 0) {
       const missing = [greyy, cloud, gravel].filter(id => !findUnit(data, player, id));
       const target = missing.find(id => player.shop.slots.some(offer => offer && !offer.sold && offer.id === id));
-      const purchase = target ?? greyy;
+      const extra = match.round < data.bossRound && [cloud, gravel].find(id =>
+        player._regulationWantsCopy?.(id) && player.shop.slots.some(offer => offer && !offer.sold && offer.id === id));
+      const purchase = target ?? (extra || greyy);
       const owned = findUnit(data, player, purchase);
-      if (!owned || !data.isGolden(owned.id)) {
+      if (!owned || !data.isGolden(owned.id) || extra === purchase) {
         const source = player.shop.slots.findIndex(offer => offer && !offer.sold && offer.id === purchase);
         if (source >= 0) player.buy(source);
       }

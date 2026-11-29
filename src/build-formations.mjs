@@ -2,7 +2,7 @@ import { fieldModel, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles, regulationPosi
 import { basePositionClass, canPlace, legalTiles, parseKey, placeClass, tileKey } from './board.js';
 import { computeBonds, pieceBonds } from './bondsMeta.js';
 import { checkLoadout } from '../../shared/protocol.js';
-import { buildTargets, chooseLayerFirst, indomRedeployChance, isTrio, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
+import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isTrio, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
 import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
 import { amiya, blackKey, buildCoreCards, earlyLethania, guideEnabled, mon3tr, pepe, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 
@@ -27,15 +27,16 @@ function layerTraits(data, unit, memberships) {
     }));
 }
 
-export function chooseFormationSkills(match, player) {
+export function chooseFormationSkills(match, player, build) {
   const data = player.gd || match.gd;
-  const record = data.chess(heyak);
-  const first = record?.skills?.find(skill => skill.skillId === 'skchr_heyak_1');
+  const base = build === 'mech' ? gravel : heyak;
+  const record = data.chess(base);
+  const first = record?.skills?.find(skill => skill.index === 0);
   if (!player.isBot || !first) return;
-  const setting = checkLoadout({ [heyak]: { skill: first.index } }, id => data.chess(id));
-  if (!setting?.ok) throw new Error('霍尔海雅的一技能无法加载。');
+  const setting = checkLoadout({ [base]: { skill: first.index, ...(build === 'mech' ? { module: 'none' } : {}) } }, id => data.chess(id));
+  if (!setting?.ok) throw new Error(`${record.name}的一技能配置无法加载。`);
   const loadout = { ...player.loadout };
-  delete loadout[heyak];
+  delete loadout[base];
   player.loadout = Object.freeze({ ...loadout, ...setting.loadout });
 }
 
@@ -45,8 +46,15 @@ export function applyFormationGoals(match, player, build) {
   const trio = isTrio(build);
   const supportBuild = trio ? 'encore' : build;
   const available = Object.keys(buildTargets[build]).filter(id => match.bondPlayable(id));
+  const mechDeveloping = build === 'mech' && match.round < data.bossRound;
+  if (mechDeveloping) player._regulationWantsCopy = id => {
+    const base = data.baseIdOf(id);
+    return (base === gravel || base === cloud) &&
+      player.allChess().filter(piece => data.baseIdOf(piece.id) === base).length < 2;
+  };
   player._regulationCorePriority = id => {
     const base = data.baseIdOf(id);
+    if (mechDeveloping && player._regulationWantsCopy(id)) return 5;
     if (trio && (base === pepe || base === silverash) && match.round < data.bossRound) {
       return available.includes('skillfulShip') ? 3 : 1;
     }
@@ -60,13 +68,13 @@ export function applyFormationGoals(match, player, build) {
     ...(!trio && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
   const support = supportEnabled ? supportGoals(match, player, data, plan, supportBuild) : null;
   player._regulationBuild = build;
-  if (build !== 'mech' && !player._regulationSkillsSet) {
-    chooseFormationSkills(match, player);
+  if (!player._regulationSkillsSet) {
+    chooseFormationSkills(match, player, build);
     player._regulationSkillsSet = true;
   }
   if (trio) player._regulationFocus = available[0] ?? null;
   if (build === 'mech') player._regulationPreferFormation = (plans, pieces) =>
-    layerFirst && match.wave ? plans : preferMechAura(match, player, plans, pieces);
+    layerFirst && match.wave ? plans : preferMechPosition(match, player, plans, pieces);
   if (build !== 'mech') player._regulationMorphAllowed = (piece, morph, other) => {
     const before = new Set(pieceBonds(data, piece, match.rules));
     const next = { ...piece, items: [...(piece.items ?? []), morph, ...(other ? [other] : [])] };
@@ -83,14 +91,12 @@ export function applyFormationGoals(match, player, build) {
     const active = Object.fromEntries(available.map(id => [id, bonds[id]]));
     const ranged = units.filter(p => basePositionClass(data.chess(p.id)) === 'ranged').length;
     const developing = match.round < data.bossRound;
-    const gravelCopies = (guideEnabled('mech') || layerFirst) && build === 'mech' && developing && active.indomShip?.tier >= 2 ?
-      units.filter(piece => data.baseIdOf(piece.id) === gravel).length : 0;
     const ids = units.map(piece => data.baseIdOf(piece.id));
     const producers = build === 'shapeshifter' && active.lethaniaShip?.active ?
       Number(ids.includes(blackKey)) * 19 + Number(ids.includes(summerEyja)) * 34 : 0;
     const earlyLethi = build === 'shapeshifter' && available.includes('lethaniaShip') && match.round <= 6 ?
       earlyLethania.filter(id => ids.includes(id)).length * 11 : 0;
-    const extraCloud = layerFirst && developing && active.skillfulShip?.active ?
+    const extraCloud = build !== 'mech' && layerFirst && developing && active.skillfulShip?.active ?
       Math.min(2, Math.max(0, ids.filter(id => id === cloud).length - 1)) * 25 : 0;
     const specialists = trio && developing && active.skillfulShip?.active ?
       Number(ids.includes(pepe)) * 30 + Number(ids.includes(amiya) && ids.includes(heyak)) * 20 +
@@ -103,7 +109,7 @@ export function applyFormationGoals(match, player, build) {
     return lineupBonus(build, active, ranged, ids.includes(iron)) +
       producers + earlyLethi + extraCloud + specialists + ewStrength +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
-      Math.min(2, gravelCopies) * 13 +
+      (mechDeveloping ? duplicateMechBonus(ids, active) : 0) +
       supportLineupBonus(support, bonds, units, data, supportBuild);
   };
   const candidates = available.flatMap(id => (data.bond(id)?.members ?? []))
@@ -145,20 +151,31 @@ export function applyFormationGoals(match, player, build) {
   if (support?.keep.length) plan.keep = [...new Set([...(plan.keep ?? []), ...support.keep])];
 }
 
-function preferMechAura(match, player, plans, pieces) {
+function preferMechPosition(match, player, plans, pieces) {
   const data = player.gd || match.gd;
-  const covered = plans.filter(plan => {
+  const body = !match.wave ? fieldModel(match, player, true).lead : null;
+  const scored = plans.map(plan => {
     const placed = pieces.filter(piece => plan.has(piece.uid));
     const mech = placed.find(piece => data.baseIdOf(piece.id) === iron);
-    if (!mech) return false;
+    if (!mech) return { plan, aura: false, scope: false };
     const board = new Map(placed.map(piece => [plan.get(piece.uid), piece]));
     const hand = player.hand.filter(piece => piece && !plan.has(piece.uid));
     const skillful = computeBonds(data, { m: match, board, hand, layers: player.layers, bondCountBonus: player.bondCountBonus }).skillfulShip;
     const anchor = parseKey(plan.get(mech.uid));
-    return skillful?.active && placed.some(piece => pieceBonds(data, piece, match.rules).includes('skillfulShip') &&
+    const aura = skillful?.active && placed.some(piece => pieceBonds(data, piece, match.rules).includes('skillfulShip') &&
       skillfulCovers(parseKey(plan.get(piece.uid)), anchor, skillful.layers));
+    const scope = Boolean(body?.centers?.some(tile => scopeDistance(anchor, tile)) &&
+      mech.items?.some(item => scopeIds.has(item.id)) &&
+      rangeTiles(rangeRec(player, data.chess(mech.id)), ...anchor, plan.dirOf(mech.uid)).some(tile => body.tiles.has(tile)));
+    return { plan, aura, scope };
   });
-  return covered.length ? covered : plans;
+  if (body) {
+    const scoped = scored.filter(item => item.scope);
+    const both = scoped.filter(item => item.aura);
+    return (both.length ? both : scoped.length ? scoped : scored).map(item => item.plan);
+  }
+  const covered = scored.filter(item => item.aura);
+  return covered.length ? covered.map(item => item.plan) : plans;
 }
 
 function clonePlan(base) {
@@ -277,11 +294,13 @@ function placementScore(units, plan, paths, leader, body, mode, bonds, pressure,
       const chance = indomRedeployChance(indom?.layers ?? 0);
       const feed = inRange.filter(unit => unit.base === gravel ||
         (unit.ground && unit.bonds.includes('indomShip') && unit.rec.tier <= 2));
-      if (indom?.tier >= 2 && (normal || (!guideEnabled('mech') && mode !== 'scope'))) {
+      if (indom?.active && normal) {
         value += Math.min(2, feed.length) * (12 + 22 * chance) + (feed.some(unit => unit.base === gravel) ? 12 : 0);
-        if (mode === 'stack' && feed.length && paths.some(tile => covered.has(tile) && pressure.get(tile)?.ground)) {
-          value += feed.filter(unit => unit.base === gravel).length * 28;
-        }
+        const [dr, dc] = facingOffset[plan.dirOf(it.uid)];
+        const frontGravel = feed.filter(unit => unit.base === gravel &&
+          (unit.at[0] - it.at[0]) * dr + (unit.at[1] - it.at[1]) * dc > 0);
+        if (paths.some(tile => covered.has(tile) && pressure.get(tile)?.ground)) value += frontGravel.length * 34;
+        if (mode === 'feed' && frontGravel.length === 2) value += 85;
       }
       value -= inRange.filter(unit => !feed.includes(unit) || (indom?.tier ?? 0) < 2).length *
         (!normal && guideEnabled('mech') ? 13 : 8);
@@ -338,6 +357,8 @@ export function* formationCandidates(match, player, chosen, baseline) {
   const normal = !!match.wave;
   const modes = normal ? (supportEnabled ? ['traits', 'wave', 'spread'] : ['traits', 'spread']) : ['leader', 'spread'];
   if (normal && player._regulationPreviewLayerValue) modes.unshift('stack');
+  if (normal && player._regulationBuild === 'mech' && bonds.indomShip?.active &&
+      units.filter(unit => unit.base === gravel).length >= 2) modes.unshift('feed');
   if (!normal && units.some(unit => unit.base === iron && unit.scopes)) modes.unshift('scope');
   for (const mode of modes) {
     const traitsMode = mode === 'traits' || mode === 'stack';

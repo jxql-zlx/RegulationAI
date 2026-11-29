@@ -61,6 +61,8 @@ node cli.mjs play --profile morph-trio-lane --model results/builds-82000/morph-t
 node cli.mjs play --profile shapeshifter-stack --model results/builds-80000/shapeshifter-stack/model.json --level 11 --seed 81000
 node cli.mjs play --profile shapeshifter-lane --model results/builds-80000/shapeshifter-lane/model.json --level 11 --seed 81000 --hybrid-policy
 node cli.mjs play --profile dachou-late --level 10 --seed 77104 --trace
+node cli.mjs train-builds --seed 84000 --level 5 --only-build dachou --stack-lanes --stall 15
+node cli.mjs play --profile encore --level 7 --seed 84012 --opening-bounty --round-three-slot 1
 ```
 
 大丑、复奏精灵奥、大变奥精聚和大变精灵奥都有自己的 531 参数模型、三种运营节奏和独立难度进度。训练会保留自然抽出的禁用盟约，检查点会按局记录地图、领袖、胜负、难度、隐藏奖励和逐回合盟约叠层。复奏的三个节奏都从第 2 回合起把二本纳入目标。每条线前三场新对局轮流试三种节奏，之后由网络选择，并间隔探索。上述打法的上阵干员上限为八人，召唤物按原规则处理。
@@ -78,6 +80,10 @@ node cli.mjs play --profile dachou-late --level 10 --seed 77104 --trace
 普通波按地图、来怪路径、数量和飞行单位生成预演站位。黑键优先覆盖队友共同击杀的区段，霍尔海雅带一技能。空弦、佩佩、凛御银灰、阿米娅和 Mon3tr 按相对位置和潜在叠层收益争取上场。远见和奇迹可以从整备区凑人数，助力只按上阵干员计数。领袖回合的候选阵型优先考虑接敌、存活和领袖伤害。战报里的技能和叠层事件取自正式战斗。
 
 华法琳在开战时把开技能叠层特性给正前一格。候选站位优先让她面向能频繁开技能、又覆盖本波来怪路线的核心干员。
+
+大丑在开局检查灵巧、不屈和卡西米尔，并用已抽出的领袖波确认固定领袖与飞行怪。三个盟约都可用且领袖固定、领袖波无飞行或近地悬浮敌人时，才走大丑。单人规程 1–4 固定关闭灵巧和卡西米尔，筛选训练的下限由规程数据计算，目前为 5。被筛掉的种子只检查开局。它们不影响权重、升降级、对局数或停训计数。含旧未筛选大丑对局的权重不能作为该专项的续训来源。
+
+大丑道中在激活对应盟约后优先把第二名砾和第二名云迹编入阵容。同名干员只计一次盟约人数。砾使用一技能并卸除模组，候选站位尝试把两名砾放在大丑正面且在攻击范围内。第三回合的悬赏偏向有把握击杀的高回报地面敌人。v0.4.0 的规程排程没有第三回合机变，`--opening-bounty` 从已有初始悬赏卡池加一个本地测试用的第三回合选择。加 `--round-three-slot` 可在同种子重跑指定的悬赏，编号从 0 开始。
 
 两套精灵奥都优先尝试佩佩和凛御银灰，再根据场上叠层来源摆入阿米娅和 Mon3tr。大变精灵奥试佩佩配狙击镜转精准、霍尔海雅配涡轮手套转灵巧，霍尔海雅放在佩佩身后一格。阿米娅面向叠层核心，Mon3tr 覆盖相邻多名叠层角色。凛御银灰须面向同时具有谢拉格和灵巧的受益者才提高其上限。在有余位的精锐霍尔海雅身上可以用谢拉格不融冰补双标签。两套精灵奥都配置五阶自编维什戴尔二技能，有同构体和奥术法阵时尝试转奥术作为输出位。
 
