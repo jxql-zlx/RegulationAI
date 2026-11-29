@@ -43,7 +43,8 @@ export function installStrategy(host) {
   const original = readFileSync(registry, 'utf8');
   const registered = registerStrategy(original);
   for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
-    'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'guide-training.mjs', 'mech-opening.mjs']) {
+    'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
+    'guide-training.mjs', 'mech-opening.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }
@@ -76,26 +77,34 @@ export function installStrategy(host) {
 
 export function registerFormation(source) {
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  const arrangeOptions = 'candidatePlans = null, adaptive = false, finalCandidates = null } = {}) {';
+  const rehearsal = '  if ((defer || adaptive) && plans.length > 1) {';
+  const proposals = [
+    '  if (final && finalCandidates && m.botRehearsal > 0 && plans.length) {',
+    '    const proposed = yield* finalCandidates(m, ps, chosen, plans[0]);',
+    '    plans = distinctPlans([plans[0], ...proposed, ...plans.slice(1)]);',
+    '  }',
+  ];
+  const previousPlans = [...proposals, rehearsal].join(newline);
   const patches = [
     ['const main = planMain(m, ps) ?? bandMain(m, ps);',
       'const main = ps._regulationFocus ?? planMain(m, ps) ?? bandMain(m, ps);'],
     [/  let v = 0;(?=\r?\n  for \(const p of set\) v \+= unitBase\(m, p, ctx\);)/,
       '  let v = ps._regulationLineupBonus?.(bonds, set) ?? 0;'],
-    ['candidatePlans = null, adaptive = false } = {}) {',
-      'candidatePlans = null, adaptive = false, finalCandidates = null } = {}) {'],
+    [source.includes(arrangeOptions) ? arrangeOptions : 'candidatePlans = null, adaptive = false } = {}) {',
+      'candidatePlans = null, adaptive = false, finalCandidates = null, constrainPlans = null } = {}) {'],
+    ['\nfunction* applyPlanSteps(m, ps, chosen, target) {',
+      '\nexport function* applyPlanSteps(m, ps, chosen, target) {'],
     ['function positionValue(m, ps, view, W, final, dm = null) {', [
       'export function regulationPositionValue(m, ps, plan, pieces, weight) {',
       '  return positionValue(m, ps, planView(plan, pieces), weight, !m.wave);',
       '}',
       'function positionValue(m, ps, view, W, final, dm = null) {',
     ].join(source.includes('\r\n') ? '\r\n' : '\n')],
-    ['  if ((defer || adaptive) && plans.length > 1) {', [
-      '  if (final && finalCandidates && m.botRehearsal > 0 && plans.length) {',
-      '    const proposed = yield* finalCandidates(m, ps, chosen, plans[0]);',
-      '    plans = distinctPlans([plans[0], ...proposed, ...plans.slice(1)]);',
-      '  }',
-      '  if ((defer || adaptive) && plans.length > 1) {',
-    ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+    [source.includes(previousPlans) ? previousPlans : rehearsal, [...proposals,
+      '  if (final && constrainPlans) plans = distinctPlans(constrainPlans(m, ps, rehChosen, plans));', rehearsal].join(newline)],
+    ['    yield* applyPlanSteps(m, ps, !defer && job ? rehChosen : chosen, !defer && job ? job.best : plans[0]);',
+      '    yield* applyPlanSteps(m, ps, rehChosen, !defer && job ? job.best : plans[0]);'],
     ['    const limits = adaptive ? { stage: 3, tickBudget: 6 *', [
       '    const preferred = final ? ps._regulationPreferFormation?.(plans, rehChosen) : null;',
       '    if (preferred?.length === 1) {',

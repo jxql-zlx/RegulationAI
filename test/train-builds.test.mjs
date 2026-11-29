@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildLanes, buildRoutes, initialModel, normalLane, stackLanes, validModel } from '../src/dachou-model.mjs';
-import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
+import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
 import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
 import { layerMilestoneBonus, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
@@ -59,6 +59,24 @@ test('duplicate gravel and cloud contribute only with their respective bond acti
   assert.equal(duplicateMechBonus(board, { skillfulShip: active.skillfulShip }), 38);
   assert.equal(duplicateMechBonus(board, active), 84);
   assert.equal(duplicateMechBonus([iron, gravel, cloud], active), 0);
+});
+
+test('Gravel must be on the facing axis rather than next to the Iron', () => {
+  assert.equal(isStraightAhead([12, 7], [11, 8], 'RIGHT'), false);
+  assert.equal(isStraightAhead([10, 7], [11, 7], 'RIGHT'), false);
+  assert.equal(isStraightAhead([12, 7], [12, 9], 'RIGHT'), true);
+  assert.equal(isStraightAhead([12, 7], [12, 6], 'RIGHT'), false);
+  assert.equal(isStraightAhead([10, 7], [11, 7], 'UP'), true);
+  assert.equal(isStraightAhead([11, 7], [10, 7], 'DOWN'), true);
+  assert.equal(isStraightAhead([12, 7], [12, 6], 'LEFT'), true);
+});
+
+test('leader formation favors safe effective fire from snipers and casters', () => {
+  const safe = leaderAttackPlacement(true, true, false, undefined, false, true);
+  const exposed = leaderAttackPlacement(true, true, true, true, true, true);
+  const outOfReach = leaderAttackPlacement(false, true, false, false, false, true);
+  assert.ok(safe > outOfReach && safe > exposed);
+  assert.ok(leaderAttackPlacement(true, false, true, true, false, false) > outOfReach);
 });
 
 test('a first clear resets the plateau and a level 20 clear finishes the lane', () => {

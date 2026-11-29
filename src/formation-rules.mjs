@@ -4,6 +4,18 @@ export function skillfulCovers(source, target, layers) {
   return layers >= 40 ? Math.max(rowDistance, colDistance) <= 1 : rowDistance + colDistance <= 1;
 }
 
+export function isStraightAhead(from, to, direction) {
+  const row = to[0] - from[0];
+  const col = to[1] - from[1];
+  if (direction === 'UP' || direction === 'DOWN') return col === 0 && (direction === 'UP' ? row > 0 : row < 0);
+  return row === 0 && (direction === 'LEFT' ? col < 0 : col > 0);
+}
+
+export function leaderAttackPlacement(reaches, backline, onRoute, inStrike, adjacentStrike, careful) {
+  const risk = Number(Boolean(onRoute)) * 11 + Number(Boolean(inStrike)) * 15 + Number(Boolean(adjacentStrike)) * 6;
+  return Number(reaches) * (backline ? 36 : 30) - (backline ? risk * (careful ? 1.5 : 1) : 0);
+}
+
 export const indomRedeployChance = layers => Math.min(1, 0.18 + 0.004 * Math.max(0, layers));
 export const scopeDistance = (from, to) => Math.hypot(from[0] - to[0], from[1] - to[1]) >= 3 - 1e-6;
 export const chooseLayerFirst = (policy, hasWave, round, bossRound, lp) =>

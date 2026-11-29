@@ -1,6 +1,6 @@
-import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, LayoutPlan, rangeRec, rangeTiles } from './bot.js';
-import { canPlace, parseKey, placeClass } from './board.js';
+import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps } from './bot.js';
 import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
+import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
 import { amiya, archetto, arcaneGear, blackKey, bridge, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, mon3tr, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 import { isTrio, mechCore } from './formation-rules.mjs';
 
@@ -230,39 +230,12 @@ function* phoneLoop(match, player, options) {
   equipGuidePair(match, player);
 }
 
-function* gravelCandidates(match, player, pieces, plans) {
-  const normal = yield* adaptiveCandidatePlansSteps(match, player, pieces, plans);
-  const data = player.gd || match.gd;
-  const isBase = (piece, id) => piece.kind === 'chess' && data.baseIdOf(piece.id) === id;
-  const mech = pieces.find(piece => isBase(piece, iron));
-  const bait = pieces.find(piece => isBase(piece, gravel));
-  if (revised || !mech || !bait || !player.bonds.indomShip?.active || !normal.length) return normal;
-  const base = normal[0];
-  if (!base.has(mech.uid) || !base.has(bait.uid)) return normal;
-  const [r, c] = parseKey(base.get(mech.uid));
-  const rec = rangeRec(player, data.chess(mech.id));
-  const dir = base.dirOf(mech.uid);
-  const grid = rangeTiles(rec, r, c, dir);
-  if (grid.includes(base.get(bait.uid))) return normal;
-  const occupied = new Set(base.values());
-  const board = player.deployMap();
-  const place = placeClass(player, data.chess(bait.id));
-  const tile = grid.find(key => {
-    const [row, col] = parseKey(key);
-    return !occupied.has(key) && canPlace(board, place, row, col);
-  });
-  if (!tile) return normal;
-  const variant = new LayoutPlan(base);
-  variant.dirs = new Map(base.dirs);
-  variant.set(bait.uid, tile);
-  return [normal[0], variant, ...normal.slice(1, 7)];
-}
-
 const prep = createBotPrepSteps({
   buyLoopSteps: phoneLoop,
+  ready: readyWithGravelInFront,
   arrangeSteps: (match, player, options) => arrangeSteps(match, player,
-    { ...options, candidatePlans: gravelCandidates, finalCandidates: revised ? formationCandidates : null,
-      adaptive: match.botRehearsal > 1 }),
+    { ...options, candidatePlans: adaptiveCandidatePlansSteps, finalCandidates: revised ? formationCandidates : null,
+      constrainPlans: constrainGravelPlans, adaptive: match.botRehearsal > 1 }),
 });
 
 export function* startDachou(match, player, options, route) {
