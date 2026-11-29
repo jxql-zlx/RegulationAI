@@ -68,7 +68,7 @@ function formationReward(result, bonds) {
 }
 
 export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed, fromBuilds, fromDachouBuilds,
-  stallMode = 'best-clear', includeStacks = false, onlyBuild, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null }) {
+  stallMode = 'best-clear', includeStacks = false, onlyBuild, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null, jobs = 2 }) {
   if ([fromBuilds, fromDachouBuilds].includes(seed) || (fromSeed !== undefined && (fromBuilds ?? fromDachouBuilds) !== undefined)) {
     throw new Error('续训需使用新种子，并且只指定一个来源。');
   }
@@ -194,7 +194,11 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
   const lanes = includeStacks ? { ...buildLanes, ...stackLanes } : buildLanes;
   const selected = Object.entries(lanes).filter(([profile]) => !onlyBuild || normalLane(profile) === onlyBuild + '-lane');
   if (!selected.length) throw new Error(`没有与 ${onlyBuild} 对应的训练打法。`);
-  const all = await Promise.allSettled(selected.map(([profile, variants]) => lane(profile, variants)));
+  const all = [];
+  for (let start = 0; start < selected.length; start += jobs) {
+    const batch = selected.slice(start, start + jobs);
+    all.push(...await Promise.allSettled(batch.map(([profile, variants]) => lane(profile, variants))));
+  }
   const failures = all.filter(x => x.status === 'rejected');
   if (failures.length) throw new Error(failures.map(x => x.reason.message).join('\n'));
   return all.map(x => x.value);

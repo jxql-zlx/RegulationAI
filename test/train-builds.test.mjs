@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import test from 'node:test';
-import { buildLanes, buildRoutes, initialModel, normalLane, stackLanes, validModel } from '../src/dachou-model.mjs';
+import { buildLanes, buildRoutes, initialModel, normalLane, openingFeatures, stackLanes, validModel } from '../src/dachou-model.mjs';
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
 import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
 import { layerMilestoneBonus, layerRewardFor, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
-import { advanceLane, nextMechOpening } from '../src/train-builds.mjs';
+import { advanceLane, nextMechOpening, trainBuilds } from '../src/train-builds.mjs';
 
 test('the plateau counts every consecutive match without a new clear', () => {
   const initial = { level: 11, best: 11, wins: 0, losses: 0, stale: 13, status: 'running' };
@@ -102,6 +106,32 @@ test('fixed-level training continues from a higher clear through losses and wins
     assert.equal(state.status, 'running');
   }
   assert.equal(state.best, 20);
+});
+
+test('training waits for the current batch before starting the remaining lanes', async t => {
+  const results = mkdtempSync(join(tmpdir(), 'regulation-lanes-'));
+  t.after(() => rmSync(results, { recursive: true, force: true }));
+  let active = 0;
+  let peak = 0;
+  const events = [];
+  const stageId = 'act3autochess_m02';
+  const bossId = 'boss_2';
+  const run = async ({ seed, level, profile, openingDir, jobs }) => {
+    assert.equal(jobs, 1);
+    peak = Math.max(peak, ++active);
+    events.push('started');
+    await setTimeout(5);
+    active--;
+    events.push('finished');
+    const opening = { seed, level, stageId, bossId, route: profile, banned: [], possible: [], input: openingFeatures(level, stageId, bossId) };
+    writeFileSync(join(openingDir, `${seed}.json`), JSON.stringify(opening));
+    return [{ victory: false, stageId, bossId, bossRound: 14, roundsPassed: 4, players: [] }];
+  };
+  const lanes = await trainBuilds({ level: 15, seed: 1, games: 1, limit: 20, results, run, includeStacks: true, jobs: 4 });
+  assert.equal(lanes.length, 8);
+  assert.equal(peak, 4);
+  assert.equal(active, 0);
+  assert.deepEqual(events, Array.from({ length: 16 }, (_, i) => i % 8 < 4 ? 'started' : 'finished'));
 });
 
 test('a real merge, an encore pick and a core reward receive independent credit', () => {

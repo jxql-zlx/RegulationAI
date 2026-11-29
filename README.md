@@ -99,6 +99,8 @@ node cli.mjs play --profile encore --level 7 --seed 84012 --opening-bounty --rou
 
 `--fixed-level` 使用 `--level` 指定的难度做专项续训。可继承已通关规程 20 的检查点。每条线默认跑 20 局，可用 `--games` 调整。下一批可保留同一训练种子、固定难度和模式，添加 `--resume` 接着训练。
 
+`train-builds --jobs 4` 每批最多同时训练四条线。每条线同时运行一局，前一批结束后启动下一批。默认 `--jobs 2`。
+
 ## 复跑规程 20 通关
 
 在本地规程 20 离线包的 `RegulationAI` 目录运行以下命令。复奏使用包内挑选的通关模型，大丑使用晚转节奏与正常开局筛选。
