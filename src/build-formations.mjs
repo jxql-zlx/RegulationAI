@@ -2,13 +2,14 @@ import { fieldModel, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles, regulationPosi
 import { basePositionClass, canPlace, legalTiles, parseKey, placeClass, tileKey } from './board.js';
 import { computeBonds, pieceBonds } from './bondsMeta.js';
 import { checkLoadout } from '../../shared/protocol.js';
-import { buildTargets, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
+import { buildTargets, chooseLayerFirst, indomRedeployChance, isTrio, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
 import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
-import { blackKey, guideEnabled } from './guide-training.mjs';
+import { amiya, blackKey, buildCoreCards, earlyLethania, guideEnabled, mon3tr, pepe, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 
-const { iron, gravel } = mechCore;
+const { iron, cloud, gravel } = mechCore;
 const scopeIds = new Set(['chess_item_3_02_e_a', 'chess_item_3_02_e_b']);
 const tileDistance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+const facingOffset = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
 const heyak = 'chess_char_4_18_a';
 const summerEyja = 'chess_char_5_01_a';
 const enemyDown = 'act1autochess_gar_event_enemykilled_inrange';
@@ -41,37 +42,69 @@ export function chooseFormationSkills(match, player) {
 export function applyFormationGoals(match, player, build) {
   const data = player.gd || match.gd;
   const plan = player._botSelf.plan;
+  const trio = isTrio(build);
+  const supportBuild = trio ? 'encore' : build;
   const available = Object.keys(buildTargets[build]).filter(id => match.bondPlayable(id));
+  player._regulationCorePriority = id => {
+    const base = data.baseIdOf(id);
+    if (trio && (base === pepe || base === silverash) && match.round < data.bossRound) {
+      return available.includes('skillfulShip') ? 3 : 1;
+    }
+    const unit = data.chess(id);
+    return buildCoreCards[build].includes(base) || buildCoreCards[build].includes(unit?.charId) ? 2 : 0;
+  };
+  const layerFirst = chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
+  player._regulationPreviewLayerValue = layerFirst ?
+    outcome => available.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0) : null;
   player._regulationLayerBonds = new Set([...available,
-    ...(build !== 'encore' && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
-  const support = supportEnabled ? supportGoals(match, player, data, plan, build) : null;
+    ...(!trio && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
+  const support = supportEnabled ? supportGoals(match, player, data, plan, supportBuild) : null;
   player._regulationBuild = build;
   if (build !== 'mech' && !player._regulationSkillsSet) {
     chooseFormationSkills(match, player);
     player._regulationSkillsSet = true;
   }
-  if (build === 'encore') player._regulationFocus = available[0] ?? null;
-  if (build === 'mech') player._regulationPreferFormation = (plans, pieces) => preferMechAura(match, player, plans, pieces);
+  if (trio) player._regulationFocus = available[0] ?? null;
+  if (build === 'mech') player._regulationPreferFormation = (plans, pieces) =>
+    layerFirst && match.wave ? plans : preferMechAura(match, player, plans, pieces);
   if (build !== 'mech') player._regulationMorphAllowed = (piece, morph, other) => {
     const before = new Set(pieceBonds(data, piece, match.rules));
     const next = { ...piece, items: [...(piece.items ?? []), morph, ...(other ? [other] : [])] };
     const gain = pieceBonds(data, next, match.rules).filter(id => !before.has(id));
+    if (trio) {
+      const rec = data.chess(piece.id);
+      const wanted = rec?.charId === wisadel ? 'arcaneShip' : build === 'morph-trio' ? trioMorphTargets[data.baseIdOf(piece.id)] : null;
+      return available.includes(wanted) && gain.includes(wanted);
+    }
     return build === 'shapeshifter' ? gain.includes('lethaniaShip') && available.includes('lethaniaShip') :
       gain.some(id => available.includes(id));
   };
   player._regulationLineupBonus = (bonds, units) => {
     const active = Object.fromEntries(available.map(id => [id, bonds[id]]));
     const ranged = units.filter(p => basePositionClass(data.chess(p.id)) === 'ranged').length;
-    const gravelCopies = guideEnabled('mech') && build === 'mech' && match.round < data.bossRound && active.indomShip?.tier >= 2 ?
+    const developing = match.round < data.bossRound;
+    const gravelCopies = (guideEnabled('mech') || layerFirst) && build === 'mech' && developing && active.indomShip?.tier >= 2 ?
       units.filter(piece => data.baseIdOf(piece.id) === gravel).length : 0;
     const ids = units.map(piece => data.baseIdOf(piece.id));
     const producers = build === 'shapeshifter' && active.lethaniaShip?.active ?
       Number(ids.includes(blackKey)) * 19 + Number(ids.includes(summerEyja)) * 34 : 0;
+    const earlyLethi = build === 'shapeshifter' && available.includes('lethaniaShip') && match.round <= 6 ?
+      earlyLethania.filter(id => ids.includes(id)).length * 11 : 0;
+    const extraCloud = layerFirst && developing && active.skillfulShip?.active ?
+      Math.min(2, Math.max(0, ids.filter(id => id === cloud).length - 1)) * 25 : 0;
+    const specialists = trio && developing && active.skillfulShip?.active ?
+      Number(ids.includes(pepe)) * 30 + Number(ids.includes(amiya) && ids.includes(heyak)) * 20 +
+      Number(ids.includes(mon3tr) && ids.some(id => id === heyak || id === pepe)) * 18 +
+      Number(ids.includes(silverash) && units.some(piece =>
+        data.baseIdOf(piece.id) !== silverash && pieceBonds(data, piece, match.rules).includes('kjeragShip') &&
+        pieceBonds(data, piece, match.rules).includes('skillfulShip'))) * 24 : 0;
+    const ewStrength = trio && active.arcaneShip?.active && units.some(piece =>
+      data.chess(piece.id)?.charId === wisadel && pieceBonds(data, piece, match.rules).includes('arcaneShip')) ? 44 : 0;
     return lineupBonus(build, active, ranged, ids.includes(iron)) +
-      producers +
+      producers + earlyLethi + extraCloud + specialists + ewStrength +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
       Math.min(2, gravelCopies) * 13 +
-      supportLineupBonus(support, bonds, units, data, build);
+      supportLineupBonus(support, bonds, units, data, supportBuild);
   };
   const candidates = available.flatMap(id => (data.bond(id)?.members ?? []))
     .map(id => data.chess(data.baseIdOf(id))).filter(unit => unit && !unit.isHidden)
@@ -92,21 +125,22 @@ export function applyFormationGoals(match, player, build) {
     .sort((a, b) => weight(b) - weight(a) || a.tier - b.tier).map(unit => unit.chessId);
   const gifts = build === 'mech' ? [] : Object.keys(data.raw.chess).filter(id => {
     const unit = data.chess(id);
-    if (!unit || unit.isGolden || unit.isHidden || unit.tier > player.shop.level ||
-        (build === 'encore' && !unit.bonds?.some(bond => available.includes(bond)))) return false;
+    if (!unit || unit.isGolden || unit.isHidden || unit.tier > player.shop.level) return false;
     return (unit.garrisonIds ?? []).some(gid => {
       const trait = data.garrison(gid);
       if (trait?.effectKey !== 'SERVER_GAIN_EQUIP') return false;
       const item = data.item(trait.bbStr?.chess);
-      return item?.giveBondId === 'preciShip' || (build === 'shapeshifter' &&
-        (item?.giveBondId === 'lethaniaShip' || item?.canGiveBond));
+      return item?.giveBondId === 'preciShip' || (trio && (item?.canGiveBond || item?.giveBondId === 'arcaneShip' ||
+        (build === 'morph-trio' && item?.giveBondId === 'skillfulShip'))) ||
+        (build === 'shapeshifter' && (item?.giveBondId === 'lethaniaShip' || item?.canGiveBond));
     });
   });
   plan.buy = [...new Set([...plan.buy, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
-  if (build === 'encore') {
+  if (trio) {
     const covered = available.flatMap(id => player.allChess().filter(piece => (data.chess(piece.id)?.bonds ?? []).includes(id))
       .slice(0, buildTargets[build][id][0]).map(piece => piece.id));
-    plan.keep = [...new Set(covered)];
+    const engines = [pepe, silverash, heyak].flatMap(id => [id, data.chess(id)?.goldenId].filter(Boolean));
+    plan.keep = [...new Set([...covered, ...engines])];
   }
   if (support?.keep.length) plan.keep = [...new Set([...(plan.keep ?? []), ...support.keep])];
 }
@@ -135,7 +169,46 @@ function clonePlan(base) {
   return plan;
 }
 
-function placementScore(units, plan, paths, leader, mode, bonds, pressure, normal, build) {
+function courtyardSeed(baseline, units, score) {
+  const leader = units.find(unit => unit.base === pepe);
+  const recipient = units.find(unit => unit.base === heyak);
+  if (!leader || !recipient) return baseline;
+  const movable = new Set(units.map(unit => unit.uid));
+  const blocked = new Set([...baseline].filter(([id]) => !movable.has(id)).map(([, tile]) => tile));
+  let winner = baseline;
+  let best = score(winner);
+  for (const tile of leader.tiles) {
+    const [r, c] = parseKey(tile);
+    for (const dir of PLAN_DIRS) {
+      const [dr, dc] = facingOffset[dir];
+      const behind = tileKey(r - dr, c - dc);
+      if (!recipient.tiles.includes(behind) || blocked.has(tile) || blocked.has(behind)) continue;
+      const plan = clonePlan(baseline);
+      plan.set(leader.uid, tile);
+      plan.set(recipient.uid, behind);
+      plan.dirs.set(leader.uid, dir);
+      const displaced = units.filter(unit => unit !== leader && unit !== recipient && [tile, behind].includes(plan.get(unit.uid)));
+      for (const unit of displaced) plan.delete(unit.uid);
+      const occupied = new Set(plan.values());
+      for (const unit of displaced) {
+        const open = unit.tiles.filter(key => !occupied.has(key))
+          .sort((a, b) => tileDistance(parseKey(a), parseKey(tile)) - tileDistance(parseKey(b), parseKey(tile)))[0];
+        if (!open) break;
+        plan.set(unit.uid, open);
+        occupied.add(open);
+      }
+      if (plan.size !== baseline.size) continue;
+      const value = score(plan);
+      if (value > best) {
+        best = value;
+        winner = plan;
+      }
+    }
+  }
+  return winner;
+}
+
+function placementScore(units, plan, paths, leader, body, mode, bonds, pressure, normal, build) {
   const poses = units.map(unit => {
     const tile = plan.get(unit.uid);
     return { ...unit, tile, at: parseKey(tile), cover: unit.ranges.get(tile)?.get(plan.dirOf(unit.uid)) };
@@ -173,11 +246,17 @@ function placementScore(units, plan, paths, leader, mode, bonds, pressure, norma
     if (it.scopes) {
       const far = paths.filter(tile => covered.has(tile) && scopeDistance(it.at, parseKey(tile)));
       value += it.scopes * Math.min(5, far.length) * 5;
-      if (leader.size) value += it.scopes * far.reduce((sum, tile) => sum + (leader.get(tile) ?? 0), 0);
+      if (body?.centers?.length) {
+        const intersects = [...covered].some(tile => body.tiles.has(tile));
+        const atDistance = body.centers.some(tile => scopeDistance(it.at, tile));
+        if (intersects && atDistance) value += it.scopes * (mode === 'scope' ? 100 : 30);
+      } else if (leader.size) {
+        value += it.scopes * far.reduce((sum, tile) => sum + (leader.get(tile) ?? 0), 0) * (mode === 'scope' ? 3 : 1);
+      }
     }
     if (bonds.arcaneShip?.tier >= 2 && it.bonds.includes('arcaneShip')) value += Math.min(6, touches) * 2;
     if (mode === 'spread') value -= others.filter(unit => unit.at[0] === it.at[0] || unit.at[1] === it.at[1]).length * 0.75;
-    if (normal && mode === 'traits' && it.traits.length) {
+    if (normal && (mode === 'traits' || mode === 'stack') && it.traits.length) {
       for (const trait of it.traits) {
         const active = trait.bonds.filter(id => bonds[id]?.active && it.layerBonds.has(id)).length;
         if (!active) continue;
@@ -188,7 +267,7 @@ function placementScore(units, plan, paths, leader, mode, bonds, pressure, norma
             return n + (allies.length ? 1 + 0.5 * Math.min(2, allies.length) : 0.25);
           }, 0);
           const multiplier = build === 'shapeshifter' && trait.bonds.includes('lethaniaShip') ? 4 : 3;
-          value += active * Math.min(trait.limit, kills * trait.amount) * multiplier;
+          value += active * Math.min(trait.limit, kills * trait.amount) * multiplier * (mode === 'stack' ? 1.8 : 1);
         }
         if (trait.key === skillStart) value += active * Math.min(trait.limit, touches * 1.7) * 2.2;
       }
@@ -198,14 +277,19 @@ function placementScore(units, plan, paths, leader, mode, bonds, pressure, norma
       const chance = indomRedeployChance(indom?.layers ?? 0);
       const feed = inRange.filter(unit => unit.base === gravel ||
         (unit.ground && unit.bonds.includes('indomShip') && unit.rec.tier <= 2));
-      if (indom?.tier >= 2 && (normal || !guideEnabled('mech'))) {
+      if (indom?.tier >= 2 && (normal || (!guideEnabled('mech') && mode !== 'scope'))) {
         value += Math.min(2, feed.length) * (12 + 22 * chance) + (feed.some(unit => unit.base === gravel) ? 12 : 0);
+        if (mode === 'stack' && feed.length && paths.some(tile => covered.has(tile) && pressure.get(tile)?.ground)) {
+          value += feed.filter(unit => unit.base === gravel).length * 28;
+        }
       }
       value -= inRange.filter(unit => !feed.includes(unit) || (indom?.tier ?? 0) < 2).length *
         (!normal && guideEnabled('mech') ? 13 : 8);
     }
   }
-  if (supportEnabled && normal && mode === 'traits') value += supportPositionValue(poses, paths, bonds, plan, build);
+  if (supportEnabled && normal && (mode === 'traits' || mode === 'stack')) {
+    value += supportPositionValue(poses, paths, bonds, plan, build) * (mode === 'stack' ? 1.5 : 1);
+  }
   return value;
 }
 
@@ -252,12 +336,16 @@ export function* formationCandidates(match, player, chosen, baseline) {
   const variants = [];
   const weight = id => player._regulationLayerBonds?.has(id) ? 1 : 0;
   const normal = !!match.wave;
-  for (const mode of normal ? (supportEnabled ? ['traits', 'wave', 'spread'] : ['traits', 'spread']) : ['leader', 'spread']) {
-    const score = plan => placementScore(units, plan, paths, leader, mode, bonds, pressure, normal, player._regulationBuild) +
-      regulationPositionValue(match, player, plan, active, weight) * (mode === 'traits' ? 2 : 1);
-    let current = baseline;
+  const modes = normal ? (supportEnabled ? ['traits', 'wave', 'spread'] : ['traits', 'spread']) : ['leader', 'spread'];
+  if (normal && player._regulationPreviewLayerValue) modes.unshift('stack');
+  if (!normal && units.some(unit => unit.base === iron && unit.scopes)) modes.unshift('scope');
+  for (const mode of modes) {
+    const traitsMode = mode === 'traits' || mode === 'stack';
+    const score = plan => placementScore(units, plan, paths, leader, model.lead, mode, bonds, pressure, normal, player._regulationBuild) +
+      regulationPositionValue(match, player, plan, active, weight) * (mode === 'stack' ? 4 : traitsMode ? 2 : 1);
+    let current = traitsMode && player._regulationBuild === 'morph-trio' ? courtyardSeed(baseline, units, score) : baseline;
     let best = score(current);
-    const supporters = units.filter(unit => supportEnabled && mode === 'traits' && positionSupport.has(unit.base));
+    const supporters = units.filter(unit => supportEnabled && traitsMode && positionSupport.has(unit.base));
     const order = supporters.length ?
       [...units.filter(unit => !supporters.includes(unit)).sort((a, b) => b.capacity - a.capacity), ...supporters, ...supporters] : units;
     for (const unit of order) {
@@ -266,8 +354,8 @@ export function* formationCandidates(match, player, chosen, baseline) {
       let winner = current;
       const moveToAura = player._regulationBuild === 'mech' && bonds.skillfulShip?.active &&
         (unit.base === iron || unit.bonds.includes('skillfulShip'));
-      const moveFar = moveToAura || unit.base === gravel || supporters.includes(unit) || (mode === 'traits' && unit.traits.some(t => t.key === enemyDown)) ||
-        (mode === 'leader' && (unit.scopes || unit.ranged));
+      const moveFar = moveToAura || unit.base === gravel || supporters.includes(unit) || (traitsMode && unit.traits.some(t => t.key === enemyDown)) ||
+        ((mode === 'leader' || mode === 'scope') && (unit.scopes || unit.ranged));
       for (const key of unit.tiles) {
         if (!moveFar && tileDistance(parseKey(from), parseKey(key)) > 2) continue;
         const other = units.find(p => p.uid !== unit.uid && current.get(p.uid) === key);

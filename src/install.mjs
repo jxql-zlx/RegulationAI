@@ -49,10 +49,19 @@ export function installStrategy(host) {
   }
   const bot = join(match, 'bot.js');
   installFile(bot, Buffer.from(registerFormation(readFileSync(bot, 'utf8'))));
+  const rehearsal = join(host, 'server', 'sim', 'rehearsal.js');
+  installFile(rehearsal, Buffer.from(registerStackRehearsal(readFileSync(rehearsal, 'utf8'))));
+  const basics = join(match, 'player', 'basics.js');
+  const limit = 'return Math.min(this._regulationDeployCap ?? Infinity, Math.max(1, this.gd.deployCap + this.deployCapBonus, this.deployCapMin));';
+  const originalCap = 'return Math.max(1, this.gd.deployCap + this.deployCapBonus, this.deployCapMin);';
+  const caps = readFileSync(basics, 'utf8');
+  if (!caps.includes(limit) && caps.split(originalCap).length !== 2) throw new Error('模拟器人数上限接口与 v0.4.0 不匹配。');
+  installFile(basics, Buffer.from(caps.replace(originalCap, limit)));
   if (registered !== original) writeAtomically(registry, registered);
 }
 
 export function registerFormation(source) {
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
   const patches = [
     ['const main = planMain(m, ps) ?? bandMain(m, ps);',
       'const main = ps._regulationFocus ?? planMain(m, ps) ?? bandMain(m, ps);'],
@@ -86,10 +95,60 @@ export function registerFormation(source) {
       '    for (const X of options) {',
       '      if (ps._regulationMorphAllowed && !ps._regulationMorphAllowed(P, morph, X)) continue;',
     ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+    ['  const leadTiles = new Set();', '  const leadTiles = new Set(), leadCenters = [];'],
+    ['      if (body && a.selfBound) {', [
+      '      if (body && a.selfBound) {',
+      '        leadCenters.push(toBoard(rt.start));',
+    ].join(source.includes('\r\n') ? '\r\n' : '\n')],
+    ['{ tiles: leadTiles, strike: strikeTiles.size ? strikeTiles : null }',
+      '{ tiles: leadTiles, centers: leadCenters, strike: strikeTiles.size ? strikeTiles : null }'],
+    [['  const job = {', '    chosen, plans, inputs, cap: ticks'].join(newline), [
+      '  const stackFactories = ps._regulationPreviewLayerValue ? factories.map(factory => () => {',
+      '    const battle = factory();',
+      '    if (battle) battle._regulationPreviewLayerValue = ps._regulationPreviewLayerValue;',
+      '    return battle;',
+      '  }) : factories;',
+      '  const job = {',
+      '    chosen, plans, inputs, cap: ticks',
+    ].join(newline)],
+    ['new RehearsalRun(factories, ps.playerId, ticks, limits || {})',
+      'new RehearsalRun(stackFactories, ps.playerId, ticks, limits || {})'],
+    ['        sc = buyScore(m, ps, s.id, ctx) - price;',
+      "        sc = buyScore(m, ps, s.id, ctx) - price + (ps._regulationCorePriority?.(s.id) ?? 0) * 4 + (ps._regulationCorePriority && merges && ps.bandId === 'band_bonus' ? 5 : 0);"],
+    ["      if (s.kind === 'chess' && !policy) {", [
+      "      if (s.kind === 'chess' && ps._regulationCorePriority && (offer.source === 'merge' || offer.source === 'command')) {",
+      '        sc += ps._regulationCorePriority(s.id) * 12;',
+      '      }',
+      "      if (s.kind === 'chess' && !policy) {",
+    ].join(newline)],
+    ['{ delegate, pooled, limits, candidateLimit: (adaptive ? 8 : m.botRehearsal) + extra + more, maxCandidates: Math.min(REHEARSAL_MAX_CANDIDATES, 8 + more) }',
+      '{ delegate: delegate && !ps._regulationPreviewLayerValue, pooled: pooled && !ps._regulationPreviewLayerValue, limits: ps._regulationPreviewLayerValue ? { stage: 6 } : limits, candidateLimit: ps._regulationPreviewLayerValue ? 6 : (adaptive ? 8 : m.botRehearsal) + extra + more, maxCandidates: Math.min(REHEARSAL_MAX_CANDIDATES, 8 + more) }'],
   ];
   for (const [anchor, replacement] of patches) {
     if (source.includes(replacement)) continue;
     if (source.split(anchor).length !== 2) throw new Error('模拟器站位接口与 v0.4.0 不匹配。');
+    source = source.replace(anchor, replacement);
+  }
+  return source;
+}
+
+export function registerStackRehearsal(source) {
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  const patches = [
+    ['if (bossField(battle)) return true;', 'if (battle?._regulationPreviewLayerValue || bossField(battle)) return true;'],
+    ['    if (bossField(battle) && this.leaks < Infinity && (boss > 0 || this.boss > 0)) {', [
+      '    if (battle._regulationPreviewLayerValue) {',
+      '      const layers = battle._regulationPreviewLayerValue(pp);',
+      '      if (layers < this.gain || (layers === this.gain && (boss < this.boss || (boss === this.boss && score <= this.score)))) return false;',
+      '      Object.assign(this, { gain: layers, boss, leaks, score, index: candidateIndex });',
+      '      return true;',
+      '    }',
+      '    if (bossField(battle) && this.leaks < Infinity && (boss > 0 || this.boss > 0)) {',
+    ].join(newline)],
+  ];
+  for (const [anchor, replacement] of patches) {
+    if (source.includes(replacement)) continue;
+    if (source.split(anchor).length !== 2) throw new Error('模拟器预演评分接口与 v0.4.0 不匹配。');
     source = source.replace(anchor, replacement);
   }
   return source;
@@ -103,8 +162,22 @@ export function installLayerTrace(host) {
   const content = readFileSync(new URL('./regulation-layer-trace.mjs', import.meta.url));
   installFile(adapter, content);
   installFile(join(host, layerBench), Buffer.from(patched));
+  const items = join(host, 'server', 'sim', 'content', 'items', 'battle.js');
+  installFile(items, Buffer.from(registerScopeTrace(readFileSync(items, 'utf8'))));
 }
 
+export function registerScopeTrace(source) {
+  const anchor = '      if (hypot(c.target.x - u.x, c.target.y - u.y) >= r - 1e-6) c.dmg.mul *= sc;';
+  const replacement = [
+    '      if (hypot(c.target.x - u.x, c.target.y - u.y) >= r - 1e-6) {',
+    '        c.dmg.mul *= sc;',
+    '        battle._regulationScopeHit?.(c.dmg, sc);',
+    '      }',
+  ].join(source.includes('\r\n') ? '\r\n' : '\n');
+  if (source.includes(replacement)) return source;
+  if (source.split(anchor).length !== 2) throw new Error('模拟器狙击镜接口与 v0.4.0 不匹配。');
+  return source.replace(anchor, replacement);
+}
 function installFile(path, content) {
   const isCurrent = () => existsSync(path) && content.equals(readFileSync(path));
   if (isCurrent()) return;

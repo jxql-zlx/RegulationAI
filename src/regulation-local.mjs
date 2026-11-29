@@ -5,16 +5,28 @@ import { profiles, shouldUpgrade, weightedBand } from './regulation-policy.mjs';
 import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, validModel } from './dachou-model.mjs';
+import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, stackLanes, validModel } from './dachou-model.mjs';
 import { buildForRoute, endDachou, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
 import { buildTargets } from './formation-rules.mjs';
+import { buildCoreCards, wisadel } from './guide-training.mjs';
+
+function bringWisadel(match, player) {
+  const limits = match.gd.diyBringLimits;
+  if (!player.isBot || !limits) return;
+  const off = match._diyOff();
+  if (!Object.keys(player.diy ?? {}).length) player.synthesizeBotRoster(off, limits);
+  const slots = Object.keys(match.gd.raw.backups.diy.slots).filter(id => match.gd.raw.backups.diy.slots[id].tier === 5);
+  const slot = slots.find(id => player.diy[id]?.charId === wisadel) ?? slots.find(id => player.diy[id]) ?? slots[0];
+  if (slot) player.setDiy({ ...player.diy, [slot]: { charId: wisadel, skillIndex: 1 } }, { allowBot: true });
+}
 
 const regulation = 'act3autochess@V3_1';
 const profileName = process.env.REGULATION_AI_PROFILE || 'draft';
 const dachou = dachouProfiles.includes(profileName);
 if (!dachou && !Object.hasOwn(profiles, profileName)) throw new Error(`Unknown REGULATION_AI_PROFILE: ${profileName}`);
 const profile = dachou ? profiles.guide : profiles[profileName];
-const lane = buildLanes[profileName];
+const stackLane = stackLanes[profileName];
+const lane = buildLanes[profileName] ?? stackLane;
 const saved = needsModel(profileName) ? JSON.parse(readFileSync(process.env.REGULATION_DACHOU_MODEL, 'utf8')) : null;
 const model = lane ? saved?.model : saved;
 if (needsModel(profileName) && (!validModel(model, lane?.length) || (lane && saved.profile !== profileName))) {
@@ -70,6 +82,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
     const data = player.gd || match.gd;
     if (data.config.version?.id !== regulation) return botPickBand(match, player);
     if (dachou) {
+      player._regulationStack = process.env.REGULATION_STACK_POLICY || (stackLane ? 'layers' : '');
       const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
       const disabled = [...(match.disabledBonds || [])].sort();
       const input = openingFeatures(level, match.stageId, match.bossId, disabled);
@@ -80,9 +93,15 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
         const banned = disabled.map(id => ({ id, name: data.bond(id)?.name || id }));
         const possible = Object.keys(buildTargets[buildForRoute(route)]).filter(id => match.bondPlayable(id));
         writeFileSync(join(openingDir, `${match.seed}.json`), JSON.stringify({ level, seed: match.seed,
-          stageId: match.stageId, bossId: match.bossId, disabled, banned, possible, input, route: picked }));
+          stageId: match.stageId, bossId: match.bossId, disabled, banned, possible, input, route: picked,
+          coreCards: buildCoreCards[buildForRoute(route)] }));
       }
-      return selectOpening(match, player, route, botPickBand);
+      const band = selectOpening(match, player, route, botPickBand);
+      if (band === openingBand(route)) {
+        player._regulationDeployCap = 8;
+        if (['encore', 'morph-trio'].includes(buildForRoute(route))) bringWisadel(match, player);
+      }
+      return band;
     }
     const { forced, pairs } = botBandWeights(match, player);
     if (forced) return botPickBand(match, player);

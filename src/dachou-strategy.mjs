@@ -1,8 +1,8 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, LayoutPlan, rangeRec, rangeTiles } from './bot.js';
 import { canPlace, parseKey, placeClass } from './board.js';
 import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
-import { archetto, blackKey, bridge, guideEnabled, heyak, holdMechAtTwo, sandal, shapeshifterShopLevel } from './guide-training.mjs';
-import { mechCore } from './formation-rules.mjs';
+import { amiya, archetto, arcaneGear, blackKey, bridge, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, mon3tr, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { isTrio, mechCore } from './formation-rules.mjs';
 
 export const mechBand = 'band_mech';
 const revised = process.env.REGULATION_FORMATIONS !== '0';
@@ -11,6 +11,8 @@ const phones = ['chess_item_2_06_e_a', 'chess_item_2_06_e_b'];
 const gravelGear = ['chess_item_1_05_e_a', 'chess_item_1_05_e_b', 'chess_item_2_01_e_a', 'chess_item_2_01_e_b'];
 const flags = ['chess_item_4_04_e_a', 'chess_item_4_04_e_b'];
 const scopes = ['chess_item_3_02_e_a', 'chess_item_3_02_e_b'];
+const gloves = ['chess_item_2_10_e_a', 'chess_item_2_10_e_b'];
+const ice = ['chess_item_4_10_e_a', 'chess_item_4_10_e_b'];
 const drums = ['chess_item_4_09_e_a', 'chess_item_4_09_e_b'];
 const morph = 'chess_item_6_03_e_a';
 const vivianna = 'chess_char_5_11_a';
@@ -24,7 +26,8 @@ function findUnit(data, player, base) {
 
 export const openingBand = route => route < 3 ? mechBand :
   [3, 5, 6].includes(route) ? 'band_bonus' : 'band_damaztic';
-export const buildForRoute = route => route < 3 ? 'mech' : openingBand(route) === 'band_bonus' ? 'encore' : 'shapeshifter';
+export const buildForRoute = route => route < 3 ? 'mech' : route >= 9 ? 'morph-trio' :
+  openingBand(route) === 'band_bonus' ? 'encore' : 'shapeshifter';
 
 export function selectOpening(match, player, route, fallback) {
   const data = player.gd || match.gd;
@@ -42,7 +45,7 @@ function updatePlan(match, player, route) {
   const [release, refreshes] = schedules[route];
   const mech = findUnit(data, player, iron);
   const elite = mech && data.isGolden(mech.id);
-  const useGuide = guideEnabled('mech');
+  const useGuide = guideEnabled('mech') || (player._regulationStack === 'layers' && route !== 0);
   const own = player.allChess();
   const gravelCopies = own.filter(piece => data.baseIdOf(piece.id) === gravel).length;
   const indomDistinct = new Set(own.filter(piece => data.chess(piece.id)?.bonds.includes('indomShip'))
@@ -72,40 +75,97 @@ function updatePlan(match, player, route) {
 }
 
 function updateAlternative(match, player, route) {
-  const encore = openingBand(route) === 'band_bonus';
+  const build = buildForRoute(route);
+  const trio = isTrio(build);
+  const morphTrio = build === 'morph-trio';
   const data = player.gd || match.gd;
-  const useGuide = guideEnabled(encore ? 'encore' : 'shapeshifter');
-  const priorities = encore ? [['skillfulShip', 5], ['preciShip', 5], ['arcaneShip', 5]] :
+  const useGuide = guideEnabled(trio ? 'encore' : 'shapeshifter');
+  const priorities = trio ? [['skillfulShip', 5], ['preciShip', 5], ['arcaneShip', 5]] :
     [['lethaniaShip', 5], ['arcaneShip', 5], ['preciShip', 4], ['docShip', 4]];
   const bonds = priorities.filter(([id]) => match.bondPlayable(id)).map(([id, priority]) => ({ id, priority }));
-  const buy = encore ? ['chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, 'chess_char_2_11_a', heyak, 'chess_char_5_06_a'] :
-    ['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a', 'chess_char_3_01_a', greyy, heyak, 'chess_char_6_08_a'];
-  const encoreSchedule = route === 5 ? [2, 4, 6, 8] : route === 6 ? [2, 6, 8, 11] : [2, 5, 7, 10];
+  const buy = trio ? [heyak, pepe, silverash, amiya, mon3tr, 'chess_char_1_07_a', 'chess_char_1_09_a', 'chess_char_1_13_a', greyy, cloud] :
+    ['chess_char_3_01_a', greyy, heyak, 'chess_char_6_08_a'];
+  const tempo = morphTrio ? [3, 5, 6][route - 9] : route;
+  const encoreSchedule = tempo === 5 ? [2, 4, 6, 8] : tempo === 6 ? [2, 6, 8, 11] : [2, 5, 7, 10];
   const shapeSchedule = route === 7 ? [1, 4, 6, 8] : route === 8 ? [1, 6, 9, 12] : [1, 5, 7, 9];
   const shop = player.shop.level;
   const owned = id => findUnit(data, player, id);
   const hasHeyak = !!owned(heyak);
-  const level = !encore && useGuide ? shapeshifterShopLevel({ round: match.round, route, lp: player.lp, shop, hasHeyak,
+  const ew = Object.keys(player.diy ?? {}).find(id => player.diy[id].charId === wisadel && player.diyBring?.includes(id));
+  const level = !trio && useGuide ? shapeshifterShopLevel({ round: match.round, route, lp: player.lp, shop, hasHeyak,
     hasFinisher: !!(owned(vivianna) || owned(berry) || owned('chess_char_4_02_a')),
     findsTierFour: !!(owned(blackKey) || hasHeyak) }) :
-    1 + (encore ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
-  if (!encore && useGuide && match.bondPlayable('visiShip') && match.round <= 9 && player.lp >= 10) {
+    1 + (trio ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
+  if (!trio && useGuide && match.bondPlayable('visiShip') && match.round <= 9 && player.lp >= 10) {
     buy.unshift(archetto, shop >= 4 ? sandal : bridge);
     if (shop >= 4 && !owned(sandal)) buy.push(bridge);
   }
+  if (trio && match.round < data.bossRound && data.mergeCount('chess_char_2_19_a') === 2) {
+    buy.push('chess_char_2_19_a');
+  }
+  if (trio && ew && match.bondPlayable('arcaneShip')) buy.unshift(ew);
   if (useGuide && shop >= 3 && (shop < 5 || !hasHeyak)) buy.push(blackKey);
-  if (!encore && match.bondPlayable('lethaniaShip')) buy.unshift(blackKey, berry);
+  const earlyLethi = !trio && match.bondPlayable('lethaniaShip') && match.round <= 7;
+  if (!trio && match.bondPlayable('lethaniaShip')) {
+    buy.unshift(...(earlyLethi ? [...earlyLethania, blackKey, berry] : [blackKey, berry, letoEncore]));
+  }
   const plan = {
     bonds, buy,
-    economy: { level, maxRefreshes: [5, 7].includes(route) ? 6 : [6, 8].includes(route) ? 9 : 7,
-      reserve: [6, 8].includes(route) ? 2 : 1 },
+    economy: { level, maxRefreshes: [5, 7].includes(tempo) ? 6 : [6, 8].includes(tempo) ? 9 : 7,
+      reserve: [6, 8].includes(tempo) ? 2 : 1 },
   };
-  if (!encore) plan.items = { buy: drums, keep: [morph], equip: drums.map(id => ({ id, target: heyak })) };
-  if (encore) plan.items = { keep: [morph] };
+  if (!trio && match.bondPlayable('lethaniaShip')) {
+    const keep = earlyLethi ? earlyLethania : [letoEncore];
+    plan.keep = keep.flatMap(id => [id, data.chess(id)?.goldenId].filter(Boolean));
+  }
+  if (!trio) plan.items = { buy: drums, keep: [morph], equip: drums.map(id => ({ id, target: heyak })) };
+  if (trio) {
+    const conversions = [...(morphTrio ? [[pepe, scopes], [heyak, gloves]] : []), ...(ew ? [[ew, arcaneGear]] : [])];
+    const wanted = conversions.filter(([base, items]) =>
+      match.bondPlayable(trioMorphTargets[base] ?? 'arcaneShip') && !(owned(base)?.items ?? []).some(it => items.includes(it.id)));
+    plan.items = { buy: wanted.flatMap(([, items]) => items),
+      keep: [morph, ...wanted.flatMap(([, items]) => items)] };
+    if (morphTrio && owned(silverash) && owned(heyak)?.items?.some(item => item.id === morph) &&
+        data.equipSlots(owned(heyak).id) > owned(heyak).items.length && !owned(heyak).items.some(item => ice.includes(item.id))) {
+      plan.items.buy.push(...ice);
+      plan.items.equip = ice.map(id => ({ id, target: heyak }));
+    }
+  }
   player._botSelf = { round: match.round, plan };
 }
 
 function equipGuidePair(match, player) {
+  if (isTrio(player._regulationBuild)) {
+    const data = player.gd || match.gd;
+    const ew = Object.keys(player.diy ?? {}).find(id => player.diy[id].charId === wisadel);
+    const pairs = player._regulationBuild === 'morph-trio' ? Object.entries(trioMorphTargets) : [];
+    if (ew) pairs.push([ew, 'arcaneShip']);
+    for (const [base, bond] of pairs) {
+      if (!match.bondPlayable(bond)) continue;
+      if (base === ew && player._regulationBuild === 'morph-trio' && match.round < 12 &&
+          pairs.slice(0, -1).some(([id, targetBond]) => match.bondPlayable(targetBond) &&
+            !(findUnit(data, player, id)?.items ?? []).some(item => item.id === morph))) continue;
+      const target = findUnit(data, player, base);
+      if (!target) continue;
+      const worn = target.items ?? [];
+      const hasMorph = worn.some(item => item.id === morph);
+      const hasGear = worn.some(item => data.item(item.id)?.giveBondId === bond);
+      if (hasMorph && hasGear) continue;
+      const equipment = player.itemCards();
+      const gear = hasGear ? null : equipment.find(item => data.item(item.id)?.giveBondId === bond);
+      const charm = hasMorph ? null : equipment.find(item => item.id === morph);
+      if ((!hasGear && !gear) || (!hasMorph && !charm)) continue;
+      const displaced = worn.filter(item => item.id !== morph && data.item(item.id)?.giveBondId !== bond);
+      const spare = data.equipSlots(target.id) - worn.length;
+      if (spare + displaced.length < Number(!hasGear) + Number(!hasMorph)) continue;
+      for (const item of [gear, charm].filter(Boolean)) {
+        const current = player.find(target.uid)?.piece;
+        const replace = current.items.length >= data.equipSlots(current.id) ? displaced.shift()?.uid : null;
+        if (!player.equip(item.uid, current.uid, replace)?.ok) break;
+      }
+    }
+    return;
+  }
   if (!guideEnabled('shapeshifter') || player.bandId !== 'band_damaztic') return;
   const data = player.gd || match.gd;
   const hero = findUnit(data, player, heyak);

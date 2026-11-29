@@ -26,6 +26,8 @@ const { positionals, values } = parseArgs({
     jobs: { type: 'string' }, profile: { type: 'string' }, candidates: { type: 'string' },
     port: { type: 'string' }, trace: { type: 'boolean' }, resume: { type: 'boolean' }, model: { type: 'string' },
     'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, stall: { type: 'string' }, help: { type: 'boolean' },
+    'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
+    'only-build': { type: 'string' },
   },
 });
 const command = positionals[0];
@@ -80,7 +82,8 @@ function modelPath(profile, explicit) {
   return resolve(path);
 }
 
-async function benchmark({ profile, seed, games, level, label, jobs, trace = false, returnRecords = false, openingDir = '', weightsPath }) {
+async function benchmark({ profile, seed, games, level, label, jobs, trace = false, returnRecords = false, openingDir = '',
+  weightsPath, stacking = false, hybrid = false }) {
   if (!existsSync(join(host, 'tools', 'botbench.mjs'))) throw new Error('模拟器缺少 tools/botbench.mjs，请使用源码包。');
   const config = `solo:mode_single_${level}`;
   mkdirSync(resultFolder, { recursive: true });
@@ -91,7 +94,7 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
   const strategy = profile === 'legacy' ? profile : bot;
   const env = { ...process.env, REGULATION_AI_PROFILE: profile === 'legacy' ? 'draft' : profile,
     REGULATION_AI_TRACE: trace ? traceTemporary : '', REGULATION_DACHOU_OPENINGS: openingDir,
-    REGULATION_DACHOU_MODEL: modelPath(profile, weightsPath) };
+    REGULATION_DACHOU_MODEL: modelPath(profile, weightsPath), REGULATION_STACK_POLICY: stacking ? 'layers' : hybrid ? 'hybrid' : '' };
   try {
     await execute(process.execPath, [layerBench, '--version', regulationVersion, '--configs', config,
       '--bot', strategy, '--seed', String(seed), '--seeds', String(games), '--jobs', String(jobs), '--json', temporary, '--quiet', '--layers'],
@@ -141,11 +144,12 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--stall N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--stall N] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
   if (command === 'setup') return setup();
+  if (values['stack-policy'] && values['hybrid-policy']) throw new Error('请在叠层优先和混合打法中选择一种。');
   installStrategy(host);
   if (command === 'serve') {
     if (!existsSync(join(host, 'public', 'index.html'))) throw new Error('网页需要完整的模拟器源码或整合包。');
@@ -153,7 +157,8 @@ async function main() {
     const profile = getProfile();
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
       SP_BOT_STRATEGY_SEATS: '', SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
-      REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile) };
+      REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile),
+      REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };
     return execute(process.execPath, ['server/index.js'], { env });
   }
   const level = integer('level', ['train-dachou', 'train-builds'].includes(command) ? 1 : 5, 1, 20);
@@ -167,7 +172,8 @@ async function main() {
     const fromSeed = values['from-seed'] === undefined ? undefined : integer('from-seed', 0, 1, 2 ** 31 - 100_000);
     const fromBuilds = values['from-builds'] === undefined ? undefined : integer('from-builds', 0, 1, 2 ** 31 - 100_000);
     const training = await trainBuilds({ ...options, games: values.games === undefined ? null : games,
-      limit: integer('stall', 15, 1, 1000), fromSeed, fromBuilds, results: resultFolder, run: benchmark, resume: values.resume });
+      limit: integer('stall', 15, 1, 1000), fromSeed, fromBuilds, results: resultFolder, run: benchmark, resume: values.resume,
+      includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });
     console.log(JSON.stringify(training));
     return;
   }
@@ -178,7 +184,10 @@ async function main() {
   }
   if (command === 'tune') return tune(options);
   const profile = getProfile();
-  await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, label: `play-${level}-${seed}-${games}-${profile}` });
+  const stacking = Boolean(values['stack-policy']);
+  const hybrid = Boolean(values['hybrid-policy']);
+  await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, stacking, hybrid,
+    label: `play-${level}-${seed}-${games}-${profile}${stacking ? '-stack-policy' : hybrid ? '-hybrid-policy' : ''}` });
 }
 
 main().catch(error => {

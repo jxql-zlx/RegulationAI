@@ -20,11 +20,36 @@ function traceTraits(battle, round, events, baseIdOf) {
   });
 }
 
-function traceIron(match, battle, round, events, auraRows) {
+function traceIron(match, battle, round, events, auraRows, scopeRows) {
   const irons = new Map();
   const aura = new Map();
   const pending = new WeakMap();
+  const scoped = new WeakMap();
+  const damage = new Map();
   const isIron = unit => unit?.kind === 'op' && match.gd.baseIdOf(unit.defId) === 'chess_char_5_22_a';
+  battle._regulationScopeHit = (hit, multiplier) => scoped.set(hit, (scoped.get(hit) ?? 1) * multiplier);
+  battle.on('hpChanged', ({ source, target, dmg, kind, delta }) => {
+    if (!isIron(source) || target.side !== 'enemy' || kind !== 'damage' || dmg?.type !== 'phys' || delta >= 0) return;
+    const pid = source.ownerId;
+    if (!damage.has(pid)) {
+      const row = { round, pid, hits: 0, boosted: 0, leaderHits: 0, leaderBoosted: 0,
+        leaderDamage: 0, leaderScopedDamage: 0, maxMultiplier: 1 };
+      damage.set(pid, row);
+      scopeRows.push(row);
+    }
+    const row = damage.get(pid);
+    const multiplier = scoped.get(dmg) ?? 1;
+    const boosted = Number(multiplier > 1);
+    row.hits++;
+    row.boosted += boosted;
+    row.maxMultiplier = Math.max(row.maxMultiplier, multiplier);
+    if (target.bossPool) {
+      row.leaderHits++;
+      row.leaderBoosted += boosted;
+      row.leaderDamage -= delta;
+      row.leaderScopedDamage -= delta * boosted;
+    }
+  });
   battle.on('deploy', ({ unit }) => {
     if (isIron(unit)) {
       irons.set(unit.ownerId, unit);
@@ -74,19 +99,44 @@ export function traceLayers(match, record) {
   record.layerTrace.temporary = [];
   record.layerTrace.iron = [];
   record.layerTrace.ironAura = [];
+  record.layerTrace.ironScope = [];
   record.layerTrace.traits = [];
   record.layerTrace.fields = [];
   record.layerTrace.outcomes = [];
   record.layerTrace.bossHits = [];
   const dispatch = match.dispatch;
   record.layerTrace.equipmentGains = [];
+  record.layerTrace.promotions = [];
+  const encoreOffers = new WeakSet();
   match.dispatch = function (player, hook, event, ...args) {
     if (hook === 'onGain' && event?.kind === 'item' && !event.preview) {
       record.layerTrace.equipmentGains.push({ round: this.round, pid: player.playerId, item: event.piece.id, source: event.source });
     }
-    return dispatch.call(this, player, hook, event, ...args);
+    const merge = hook === 'onMerge' && event?.kind === 'chess' && !event.preview;
+    const queued = merge && player.bandId === 'band_bonus' ? new Set(player.offers) : null;
+    if (merge) record.layerTrace.promotions.push({ round: this.round, pid: player.playerId, kind: 'merge',
+      id: event.baseId, copies: event.consumed?.length ?? 0, shopLevel: player.shop.level });
+    const value = dispatch.call(this, player, hook, event, ...args);
+    if (queued) {
+      const extra = player.offers.find(offer => !queued.has(offer) && offer.slots.some(slot => slot.kind === 'chess'));
+      if (extra) encoreOffers.add(extra);
+    }
+    return value;
   };
   for (const player of match.players.values()) {
+    const pickReward = player.pickReward;
+    player.pickReward = function (index) {
+      const offer = this.offers[0];
+      const slot = offer?.slots[index];
+      const bonus = offer && encoreOffers.has(offer);
+      const result = pickReward.call(this, index);
+      if (result?.ok && slot?.kind === 'chess' && (bonus || offer.source === 'merge')) {
+        const chess = this.gd.chess(slot.id);
+        record.layerTrace.promotions.push({ round: match.round, pid: this.playerId, kind: 'reward',
+          id: slot.id, charId: chess?.charId, tier: chess?.tier, offeredTier: offer.tier, encore: Boolean(bonus) });
+      }
+      return result;
+    };
     const endPrep = player.endPrep;
     player.endPrep = function (...args) {
       const from = record.layerTrace.snapshots.length;
@@ -94,7 +144,8 @@ export function traceLayers(match, record) {
         const chess = this.gd.chess(piece.id);
         const skillIndex = chess ? this.loadoutFor(chess).skillIndex : null;
         const skill = chess?.skills?.find(s => s.index === skillIndex) ?? chess?.skill;
-        return [piece.uid, { direction: piece.dir, ...(skill?.skillId ? { skill: skill.skillId } : {}) }];
+        return [piece.uid, { direction: piece.dir, ...(skill?.skillId ? { skill: skill.skillId } : {}),
+          ...(chess?.diyFor ? { name: chess.name, charId: chess.charId } : {}) }];
       }));
       const before = placements();
       const result = endPrep.apply(this, args);
@@ -135,7 +186,7 @@ export function traceLayers(match, record) {
     traceTraits(battle, match.round, record.layerTrace.traits, id => match.gd.baseIdOf(id));
     if (match.order.some(player => [...player.board.values()].some(piece =>
       match.gd.baseIdOf(piece.id) === 'chess_char_5_22_a'))) {
-      traceIron(match, battle, match.round, record.layerTrace.iron, record.layerTrace.ironAura);
+      traceIron(match, battle, match.round, record.layerTrace.iron, record.layerTrace.ironAura, record.layerTrace.ironScope);
     }
     return battle;
   };
@@ -154,7 +205,8 @@ export function traceLayers(match, record) {
         record.layerTrace.temporary.push({ round: this.round, pid: player.playerId, layers: { ...layers } });
       }
       if (outcome) record.layerTrace.outcomes.push({ round: this.round, pid: player.playerId,
-        killed: outcome.killed, total: outcome.total, bossDamage: outcome.bossDamage ?? 0 });
+        killed: outcome.killed, total: outcome.total, bossDamage: outcome.bossDamage ?? 0,
+        leaks: (outcome.leaked ?? []).filter(leak => leak && leak.counted !== false).length });
     }
     return settle.apply(this, args);
   };

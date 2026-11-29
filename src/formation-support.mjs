@@ -1,10 +1,10 @@
-import { archetto, bridge, guideEnabled, sandal, visionTraitLayers } from './guide-training.mjs';
+import { amiya, archetto, bridge, guideEnabled, heyak, mon3tr, pepe, sandal, silverash, visionTraitLayers } from './guide-training.mjs';
 
 export const economyBonds = ['visiShip', 'miraShip'];
 const economyCards = ['chess_char_3_16_a', 'chess_char_2_17_a', 'chess_char_2_07_a', 'chess_char_2_11_a',
   'chess_char_2_19_a', 'chess_char_3_08_a', 'chess_char_3_17_a'];
 const benchTraits = ['chess_char_2_07_a', 'chess_char_1_11_a', 'chess_char_2_23_a'];
-const closeSupport = ['chess_char_5_06_a', 'chess_char_5_08_a', 'chess_char_5_26_a', 'chess_char_5_20_a'];
+const closeSupport = [pepe, silverash, amiya, mon3tr];
 const deputCards = ['chess_char_1_11_a', 'chess_char_2_23_a', 'chess_char_2_24_a', 'chess_char_3_19_a'];
 const warfarin = 'chess_char_4_26_a';
 const offsets = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
@@ -130,21 +130,24 @@ export function supportPositionValue(poses, paths, bonds, plan, build = null) {
       const extraVision = visionTraitLayers(archetto, unit.rec.isGolden, false);
       value += extraVision * Math.max(0, 2 - (bonds.visiShip.layers ?? 0) / 45);
     }
-    if (unit.base === 'chess_char_5_06_a') {
+    if (unit.base === pepe) {
       const contact = Math.min(5, paths.filter(nearby).length);
       value += contact * (relevant(unit) + relevant(behind)) * 2;
+      if (relevant(behind) && behind.base === heyak && build === 'morph-trio') {
+        value += contact * 5 + relevant(behind) * 11;
+      }
     }
-    if (unit.base === 'chess_char_5_26_a' && relevant(front)) {
-      value += Math.min(22, cap(front) * 1.5);
+    if (unit.base === amiya && relevant(front)) {
+      value += Math.min(24, (cap(front) + front.cadence) * 1.5);
     }
     if (unit.base === warfarin && relevant(front) && front.cadence > 0) {
       const contact = paths.some(tile => front.cover?.has(tile)) ? 1 : 0.3;
       value += contact * relevant(front) * front.cadence * (unit.rec.isGolden ? 3.2 : 2);
     }
-    if (unit.base === 'chess_char_5_08_a' && ['skillfulShip', 'kjeragShip'].every(id => front?.bonds.includes(id))) {
+    if (unit.base === silverash && ['skillfulShip', 'kjeragShip'].every(id => front?.bonds.includes(id))) {
       value += Math.min(19, cap(front)) * relevant(front);
     }
-    if (unit.base === 'chess_char_5_20_a') {
+    if (unit.base === mon3tr) {
       value += Math.min(45, poses.filter(target => target !== unit && nearby(target.tile))
         .reduce((sum, target) => sum + Math.min(12, cap(target)) * relevant(target), 0) * 0.9);
     }

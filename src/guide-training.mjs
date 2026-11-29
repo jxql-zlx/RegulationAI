@@ -8,6 +8,21 @@ export const bridge = 'chess_char_2_17_a';
 export const sandal = 'chess_char_4_27_a';
 export const blackKey = 'chess_char_4_01_a';
 export const heyak = 'chess_char_4_18_a';
+export const pepe = 'chess_char_5_06_a';
+export const silverash = 'chess_char_5_08_a';
+export const mon3tr = 'chess_char_5_20_a';
+export const amiya = 'chess_char_5_26_a';
+export const trioMorphTargets = Object.freeze({ [pepe]: 'preciShip', [heyak]: 'skillfulShip' });
+export const wisadel = 'char_1035_wisdel';
+export const arcaneGear = Object.freeze(['chess_item_3_07_e_a', 'chess_item_3_07_e_b']);
+export const earlyLethania = Object.freeze(['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a']);
+export const letoEncore = earlyLethania[2];
+const trioCores = Object.freeze([pepe, silverash, heyak, mon3tr, amiya, 'chess_char_2_11_a', 'chess_char_2_14_a', blackKey, wisadel]);
+export const buildCoreCards = Object.freeze({
+  mech: ['chess_char_5_22_a', 'chess_char_2_14_a', 'chess_char_2_11_a', 'chess_char_2_06_a'],
+  encore: trioCores, 'morph-trio': trioCores,
+  shapeshifter: [heyak, blackKey, 'chess_char_5_01_a', 'chess_char_5_11_a', ...earlyLethania],
+});
 
 export function holdMechAtTwo({ round, release, lp, elite, gravelCopies, indomDistinct }) {
   if (round >= Math.min(release, 9) || lp <= 10) return false;

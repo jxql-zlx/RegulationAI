@@ -21,9 +21,14 @@ export function summarizeRoundLayers(record) {
         .filter(([, bond]) => bond.active).map(([id, bond]) => [id, bond.tier]));
     }
     if (snapshot.board && snapshot.phase === 'afterEndPrep') {
-      row.board = snapshot.board.map(({ tile, id, items, direction, skill }) => ({ tile, id, items, direction, skill }));
+      row.board = snapshot.board.map(({ tile, id, items, direction, skill, name, charId }) => ({
+        tile, id, items, direction, skill, ...(name ? { name, charId } : {}),
+      }));
       row.bench = snapshot.hand?.filter(piece => piece.kind === 'chess').map(piece => piece.id) ?? [];
       row.terrain = snapshot.terrain;
+      row.prepTotals = snapshot.layers;
+      if (snapshot.bonds) row.prepTiers = Object.fromEntries(Object.entries(snapshot.bonds)
+        .filter(([, bond]) => bond.active).map(([id, bond]) => [id, bond.tier]));
     }
   }
   for (const gain of trace.gains) {
@@ -48,6 +53,11 @@ export function summarizeRoundLayers(record) {
     detail.attacks += attacks;
     detail.boosted += boosted;
   }
+  for (const { round, pid, maxMultiplier, ...counts } of trace.ironScope ?? []) {
+    const detail = (entry(round, pid).ironScope ??= { maxMultiplier: 1 });
+    for (const [key, value] of Object.entries(counts)) detail[key] = (detail[key] ?? 0) + value;
+    detail.maxMultiplier = Math.max(detail.maxMultiplier, maxMultiplier);
+  }
   for (const { round, pid, unit, added, bond, skill } of trace.traits ?? []) {
     const row = entry(round, pid);
     const detail = ((row.traits ??= {})[unit] ??= { layers: {}, casts: {} });
@@ -66,6 +76,9 @@ export function summarizeRoundLayers(record) {
   }
   for (const { round, pid, item, source } of trace.equipmentGains ?? []) {
     (entry(round, pid).equipmentGains ??= []).push({ item, source });
+  }
+  for (const { round, pid, ...promotion } of trace.promotions ?? []) {
+    (entry(round, pid).promotions ??= []).push(promotion);
   }
   return [...rounds].sort(([a], [b]) => a - b).map(([round, seats]) => ({ round, players: Object.fromEntries(seats) }));
 }

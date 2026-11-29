@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildLanes, buildRoutes, initialModel, validModel } from '../src/dachou-model.mjs';
-import { buildTargets, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
+import { buildLanes, buildRoutes, initialModel, normalLane, stackLanes, validModel } from '../src/dachou-model.mjs';
+import { buildTargets, chooseLayerFirst, indomRedeployChance, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
 import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
+import { layerMilestoneBonus, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
 import { advanceLane } from '../src/train-builds.mjs';
 
 test('the plateau counts every consecutive match without a new clear', () => {
@@ -24,10 +25,63 @@ test('a first clear resets the plateau and a level 20 clear finishes the lane', 
   assert.equal(advanceLane({ ...initial, level: 20 }, { victory: true }, 15).status, 'cleared');
 });
 
-test('all nine pace variants belong to one independently trainable lane', () => {
+test('each pace variant belongs to one independently trainable build', () => {
   const all = Object.values(buildLanes).flat();
   assert.deepEqual([...all].sort(), [...buildRoutes].sort());
   for (const profiles of Object.values(buildLanes)) assert.ok(validModel(initialModel(1, profiles.length), profiles.length));
+  assert.equal(Object.keys(stackLanes).length, 4);
+  for (const [profile, variants] of Object.entries(stackLanes)) assert.deepEqual(variants, buildLanes[normalLane(profile)]);
+});
+
+test('a real merge, an encore pick and a core reward receive independent credit', () => {
+  const promotions = [{ kind: 'merge', id: 'xingji', copies: 2 },
+    { kind: 'reward', id: 'other' }, { kind: 'reward', id: 'diy', charId: 'core', encore: true }];
+  const result = { players: [{ pid: 'ai_0' }], roundLayers: [{ players: { ai_0: { promotions } } }], victory: true };
+  const scored = promotionTrainingReward(result, ['core']);
+  assert.equal(scored.merges, 1);
+  assert.equal(scored.encorePicks, 1);
+  assert.equal(scored.corePicks, 1);
+  assert.equal(scored.raw, 0.165);
+  assert.ok(scored.reward > promotionTrainingReward({ ...result, victory: false }, ['core']).reward);
+});
+
+test('successive hundred-layer bonuses grow and the total gives an independent bonus', () => {
+  let earlier = 0;
+  for (let layers = 100; layers <= 700; layers += 100) {
+    const bonus = layerMilestoneBonus(layers) - layerMilestoneBonus(layers - 1);
+    assert.ok(bonus > earlier);
+    earlier = bonus;
+  }
+  const split = rateLayers({ a: 60, b: 45 });
+  assert.equal(split.total, 105);
+  assert.equal(split.individualBonus, 0);
+  assert.equal(split.totalBonus, 0.10);
+  assert.ok(rateLayers({ a: 100, b: 5 }).raw > split.raw);
+});
+
+test('the stack model only credits core permanent layers recorded before the leader or elimination', () => {
+  const players = [{ pid: 'ai_0' }];
+  const frame = (round, bank) => ({ round, players: { ai_0: {
+    prepTotals: { core: bank, other: 5000 }, totals: { core: bank + 900 }, temporary: { core: 2000 },
+  } } });
+  const result = { players, bossRound: 14, roundLayers: [frame(13, 110), frame(14, 201), frame(15, 800)], victory: true };
+  const won = stackTrainingReward(result, ['core']);
+  assert.equal(won.round, 14);
+  assert.deepEqual(won.counts, { core: 201 });
+  assert.ok(won.reward > 0.12 && won.reward < 0.90);
+  const lost = stackTrainingReward({ ...result, roundLayers: [frame(13, 5000)], victory: false }, ['core']);
+  assert.equal(lost.round, 13);
+  assert.ok(lost.reward < 0.12);
+  assert.equal(stackTrainingReward({ ...result, roundLayers: [] }, ['core']).reward, 0);
+});
+
+test('hybrid uses more aggressive formations early when health permits', () => {
+  assert.equal(chooseLayerFirst('layers', true, 13, 14, 1), true);
+  assert.equal(chooseLayerFirst('hybrid', true, 10, 14, 16), true);
+  assert.equal(chooseLayerFirst('hybrid', true, 11, 14, 16), false);
+  assert.equal(chooseLayerFirst('hybrid', true, 9, 14, 15), false);
+  assert.equal(chooseLayerFirst('hybrid', false, 14, 14, 30), false);
+  assert.equal(chooseLayerFirst('', true, 9, 14, 30), false);
 });
 
 test('formation scoring follows the distinct 精准 slots and applies 灵巧 and scope distance at their bounds', () => {
@@ -39,7 +93,8 @@ test('formation scoring follows the distinct 精准 slots and applies 灵巧 and
   assert.equal(skillfulCovers([0, 0], [1, 1], 39), false);
   assert.equal(skillfulCovers([0, 0], [1, 1], 40), true);
   assert.equal(skillfulCovers([0, 0], [0, 2], 40), false);
-  assert.equal(scopeDistance([0, 0], [0, 3]), false);
+  assert.equal(scopeDistance([0, 0], [1, 2]), false);
+  assert.equal(scopeDistance([0, 0], [0, 3]), true);
   assert.equal(scopeDistance([0, 0], [1, 3]), true);
   assert.ok(indomRedeployChance(204) < 1);
   assert.equal(indomRedeployChance(205), 1);

@@ -6,14 +6,18 @@ export const inputCount = stages.length + bosses.length + routeBonds.length + 1;
 const hiddenCount = 16;
 export const routes = Object.freeze(['dachou-early', 'dachou-hold', 'dachou-late', 'encore', 'shapeshifter']);
 export const buildRoutes = Object.freeze([...routes, 'encore-accelerated', 'encore-reserve',
-  'shapeshifter-accelerated', 'shapeshifter-reserve']);
+  'shapeshifter-accelerated', 'shapeshifter-reserve', 'morph-trio', 'morph-trio-accelerated', 'morph-trio-reserve']);
 export const buildLanes = Object.freeze({
   'dachou-lane': ['dachou-hold', 'dachou-early', 'dachou-late'],
   'encore-lane': ['encore', 'encore-accelerated', 'encore-reserve'],
   'shapeshifter-lane': ['shapeshifter', 'shapeshifter-accelerated', 'shapeshifter-reserve'],
+  'morph-trio-lane': ['morph-trio', 'morph-trio-accelerated', 'morph-trio-reserve'],
 });
-export const needsModel = profile => profile === 'dachou-model' || Object.hasOwn(buildLanes, profile);
-export const dachouProfiles = Object.freeze([...buildRoutes, 'dachou-model', ...Object.keys(buildLanes)]);
+export const stackLanes = Object.freeze(Object.fromEntries(Object.entries(buildLanes)
+  .map(([profile, variants]) => [profile.replace(/-lane$/, '-stack'), variants])));
+export const normalLane = profile => profile.replace(/-stack$/, '-lane');
+export const needsModel = profile => profile === 'dachou-model' || Object.hasOwn(buildLanes, profile) || Object.hasOwn(stackLanes, profile);
+export const dachouProfiles = Object.freeze([...buildRoutes, 'dachou-model', ...Object.keys(buildLanes), ...Object.keys(stackLanes)]);
 export const parameterCount = hiddenCount * (inputCount + 1) + routes.length * (hiddenCount + 1);
 
 export function routeMask(disabled = []) {
