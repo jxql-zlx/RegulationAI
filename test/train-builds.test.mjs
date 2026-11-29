@@ -4,7 +4,7 @@ import { buildLanes, buildRoutes, initialModel, normalLane, stackLanes, validMod
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
 import { supportPositionValue } from '../src/formation-support.mjs';
 import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
-import { layerMilestoneBonus, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
+import { layerMilestoneBonus, layerRewardFor, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
 import { advanceLane, nextMechOpening } from '../src/train-builds.mjs';
 
 test('the plateau counts every consecutive match without a new clear', () => {
@@ -116,7 +116,7 @@ test('successive hundred-layer bonuses grow and the total gives an independent b
   const split = rateLayers({ a: 60, b: 45 });
   assert.equal(split.total, 105);
   assert.equal(split.individualBonus, 0);
-  assert.equal(split.totalBonus, 0.10);
+  assert.equal(split.totalBonus, 0.14);
   assert.ok(rateLayers({ a: 100, b: 5 }).raw > split.raw);
 });
 
@@ -129,11 +129,19 @@ test('the stack model only credits core permanent layers recorded before the lea
   const won = stackTrainingReward(result, ['core']);
   assert.equal(won.round, 14);
   assert.deepEqual(won.counts, { core: 201 });
-  assert.ok(won.reward > 0.12 && won.reward < 0.90);
+  assert.ok(won.reward > 0.12 && won.reward < 1.10);
   const lost = stackTrainingReward({ ...result, roundLayers: [frame(13, 5000)], victory: false }, ['core']);
   assert.equal(lost.round, 13);
-  assert.ok(lost.reward < 0.12);
+  assert.ok(lost.reward < 0.16);
   assert.equal(stackTrainingReward({ ...result, roundLayers: [] }, ['core']).reward, 0);
+});
+
+test('winning with more layers earns extra reward in both training objectives', () => {
+  const high = rateLayers({ arcaneShip: 300, preciShip: 250, skillfulShip: 200 }).raw;
+  const low = rateLayers({ arcaneShip: 100, preciShip: 100, skillfulShip: 100 }).raw;
+  assert.ok(layerRewardFor(high, true, false) > layerRewardFor(low, true, false));
+  assert.equal(layerRewardFor(high, true, true), 2 * layerRewardFor(high, true, false));
+  assert.ok(layerRewardFor(high, false, true) < layerRewardFor(low, true, false));
 });
 
 test('hybrid uses more aggressive formations early when health permits', () => {

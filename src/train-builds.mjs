@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildLanes, curriculum, fit, hiddenBonus, initialModel, matchReward, normalLane, scores, stackLanes, validModel } from './dachou-model.mjs';
 import { writeAtomically } from './install.mjs';
-import { promotionTrainingReward, stackTrainingReward } from './layer-reward.mjs';
+import { layerRewardFor, promotionTrainingReward, rateLayers, stackTrainingReward } from './layer-reward.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -39,10 +39,12 @@ export function advanceLane(state, result, limit, minLevel = 1, stallMode = 'bes
     ...(plateauLevels && { plateauLevels }), status: best === 20 ? 'cleared' : stalled ? 'stalled' : 'running' };
 }
 
-function trainOne(model, example, variants) {
+function trainOne(model, example, variants, stacking) {
   const selected = variants.indexOf(example.route);
   const target = scores(model, example.input);
-  target[selected] = example.reward;
+  const oldLayers = example.layerReward ?? (stacking ? example.layerScore?.reward : 0) ?? 0;
+  const newLayers = example.layerScore ? layerRewardFor(rateLayers(example.layerScore.counts).raw, example.victory, stacking) : 0;
+  target[selected] = example.reward - oldLayers + newLayers;
   fit(model, example.input, target);
 }
 
@@ -115,7 +117,7 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
         const record = { ...result, seed: item.seed, level: item.level, stageId: item.stageId, bossId: item.bossId,
           banned: item.banned, input: item.input, route: variants[0], inherited: true, next: state };
         history.push(record);
-        trainOne(model, record, variants);
+        trainOne(model, record, variants, stacking);
       }
     }
     const source = old?.fromBuilds ?? parentSeed;
@@ -157,17 +159,18 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
       const next = advanceLane(state, result, limit, minLevel, stallMode);
       const formationBonus = formationReward(result, opening.possible);
       const layerScore = stackTrainingReward(result, opening.possible);
+      const layerReward = layerRewardFor(layerScore.raw, result.victory, stacking);
       const promotions = promotionTrainingReward(result, opening.coreCards ?? []);
       const record = { seed: matchSeed, level: state.level, stageId: result.stageId, bossId: result.bossId, input: opening.input,
         banned: opening.banned, possible: opening.possible, route: opening.route, strategy: result.players[0]?.band,
         victory: result.victory, lp: result.lpLeft, rounds: result.roundsPassed, hidden: result.hidden, hiddenBonus: hiddenBonus(result),
-        formationBonus, layerScore, promotions,
-        reward: matchReward(result) + formationBonus + promotions.reward + (stacking ? layerScore.reward : 0),
+        formationBonus, layerScore, layerReward, promotions,
+        reward: matchReward(result) + formationBonus + promotions.reward + layerReward,
         roundLayers: result.roundLayers, roundThree: result.roundThreeDraft,
         mechOpening: admitted, skippedOpenings: matchSeed - startSeed, next };
       history.push(record);
       for (let epoch = 0; epoch < 4; epoch++) {
-        for (const example of history.slice(-24)) trainOne(model, example, variants);
+        for (const example of history.slice(-24)) trainOne(model, example, variants, stacking);
       }
       const changed = state.level !== next.level || state.best !== next.best || next.status !== 'running';
       state = next;

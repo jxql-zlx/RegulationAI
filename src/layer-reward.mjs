@@ -1,10 +1,10 @@
-export const milestoneBonuses = Object.freeze([0.20, 0.45, 0.80, 1.20, 1.70]);
+export const milestoneBonuses = Object.freeze([0.28, 0.60, 1.05, 1.55, 2.20]);
 
 export function layerMilestoneBonus(layers) {
   const reached = Math.floor(layers / 100);
   let bonus = 0;
   for (let index = 0; index < reached; index++) {
-    bonus += milestoneBonuses[index] ?? milestoneBonuses.at(-1) + 0.60 * (index - 4);
+    bonus += milestoneBonuses[index] ?? milestoneBonuses.at(-1) + 0.75 * (index - 4);
   }
   return bonus;
 }
@@ -14,7 +14,12 @@ export function rateLayers(counts) {
   const total = values.reduce((sum, value) => sum + value, 0);
   const individualBonus = values.reduce((sum, value) => sum + layerMilestoneBonus(value), 0);
   const totalBonus = 0.5 * layerMilestoneBonus(total);
-  return { counts, total, individualBonus, totalBonus, raw: total * 0.006 + individualBonus + totalBonus };
+  return { counts, total, individualBonus, totalBonus, raw: total * 0.008 + individualBonus + totalBonus };
+}
+
+export function layerRewardFor(raw, victory, stacking) {
+  const cap = victory ? 1.10 : 0.16;
+  return cap * raw / (3 + raw) * (stacking ? 1 : 0.5);
 }
 
 export function stackTrainingReward(result, bonds) {
@@ -24,8 +29,7 @@ export function stackTrainingReward(result, bonds) {
   const last = eligibleRows.at(-1);
   const counts = Object.fromEntries(bonds.map(id => [id, last?.players[pid].prepTotals[id] ?? 0]));
   const rating = rateLayers(counts);
-  return { ...rating, round: last?.round ?? null,
-    reward: (result.victory ? 0.90 : 0.12) * (rating.raw / (3 + rating.raw)) };
+  return { ...rating, round: last?.round ?? null, reward: layerRewardFor(rating.raw, result.victory, true) };
 }
 
 export function promotionTrainingReward(result, coreCards) {
