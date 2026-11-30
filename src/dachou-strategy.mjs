@@ -98,9 +98,15 @@ function updateAlternative(match, player, route) {
   const hasHeyak = !!owned(heyak);
   const ew = morphTrio ? player.diyBring?.find(id => player.diy?.[id]?.charId === wisadel) : null;
   const canConvertEw = ew && match.bondPlayable('arcaneShip');
+  const findsTierFour = !trio && Boolean(hasHeyak || owned(blackKey));
+  const canHoldTransitionShop = !trio && useGuide && !player._regulationStack && shop === 3 && !findsTierFour;
+  if (match.round === 7) {
+    player._regulationHoldTransitionShop = canHoldTransitionShop && player.lp <= 15;
+  }
+  const holdTransitionShop = match.round <= 8 && player._regulationHoldTransitionShop === true && canHoldTransitionShop;
   const level = !trio && useGuide ? shapeshifterShopLevel({ round: match.round, route, lp: player.lp, shop, hasHeyak,
     hasFinisher: !!(owned(vivianna) || owned(berry) || owned('chess_char_4_02_a')),
-    findsTierFour: !!(owned(blackKey) || hasHeyak) }) :
+    findsTierFour }) :
     1 + (trio ? encoreSchedule : shapeSchedule).filter(round => match.round >= round).length;
   if (!trio && useGuide && match.bondPlayable('visiShip') && match.round <= 9 && player.lp >= 10) {
     buy.unshift(archetto, shop >= 4 ? sandal : bridge);
@@ -117,7 +123,7 @@ function updateAlternative(match, player, route) {
   }
   const plan = {
     bonds, buy,
-    economy: { level, maxRefreshes: [5, 7].includes(tempo) ? 6 : [6, 8].includes(tempo) ? 9 : 7,
+    economy: { level: holdTransitionShop ? shop : level, holdLevel: holdTransitionShop, maxRefreshes: [5, 7].includes(tempo) ? 6 : [6, 8].includes(tempo) ? 9 : 7,
       reserve: [6, 8].includes(tempo) ? 2 : 1 },
   };
   if (!trio && match.bondPlayable('lethaniaShip')) {
