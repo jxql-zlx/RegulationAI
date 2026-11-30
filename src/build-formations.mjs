@@ -5,13 +5,12 @@ import { checkLoadout } from '../../shared/protocol.js';
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, isTrio, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
 import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
 import { mechRangeRecord } from './gravel-formation.mjs';
-import { amiya, blackKey, buildCoreCards, earlyLethania, guideEnabled, mon3tr, pepe, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { amiya, blackKey, buildCoreCards, czerny, earlyLethania, guideEnabled, heyak, mon3tr, pepe, silverash, transitionCards, transitionWaveScore, trioMorphTargets, wisadel } from './guide-training.mjs';
 
 const { iron, cloud, gravel } = mechCore;
 const scopeIds = new Set(['chess_item_3_02_e_a', 'chess_item_3_02_e_b']);
 const tileDistance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 const facingOffset = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
-const heyak = 'chess_char_4_18_a';
 const summerEyja = 'chess_char_5_01_a';
 const enemyDown = 'act1autochess_gar_event_enemykilled_inrange';
 const skillStart = 'act1autochess_gar_event_useskill';
@@ -28,16 +27,21 @@ function layerTraits(data, unit, memberships) {
     }));
 }
 
-export function chooseFormationSkills(match, player, build) {
+export function chooseFormationSkills(match, player, build, useTransitionSkills = false) {
   const data = player.gd || match.gd;
+  if (!player.isBot) return;
   const base = build === 'mech' ? gravel : heyak;
-  const record = data.chess(base);
-  const first = record?.skills?.find(skill => skill.index === 0);
-  if (!player.isBot || !first) return;
-  const setting = checkLoadout({ [base]: { skill: first.index, ...(build === 'mech' ? { module: 'none' } : {}) } }, id => data.chess(id));
-  if (!setting?.ok) throw new Error(`${record.name}的一技能配置无法加载。`);
+  const preferences = build === 'mech' ? { [base]: { skill: 0, module: 'none' } } :
+    { [base]: { skill: 0 } };
+  if (useTransitionSkills) {
+    for (const [id, card] of Object.entries(transitionCards)) preferences[id] = { skill: card.skill };
+  }
+  const applicable = Object.fromEntries(Object.entries(preferences).filter(([id, option]) =>
+    data.chess(id)?.skills?.some(skill => skill.index === option.skill)));
+  const setting = checkLoadout(applicable, id => data.chess(id));
+  if (!setting?.ok) throw new Error('规程干员的预设技能配置无法加载。');
   const loadout = { ...player.loadout };
-  delete loadout[base];
+  for (const id of Object.keys(applicable)) delete loadout[id];
   player.loadout = Object.freeze({ ...loadout, ...setting.loadout });
 }
 
@@ -45,42 +49,76 @@ export function applyFormationGoals(match, player, build) {
   const data = player.gd || match.gd;
   const plan = player._botSelf.plan;
   const trio = isTrio(build);
-  const supportBuild = trio ? 'encore' : build;
+  const supportBuild = build === 'morph-trio' ? 'encore' : build;
   const available = Object.keys(buildTargets[build]).filter(id => match.bondPlayable(id));
   const developing = match.round < data.bossRound;
   const mechDeveloping = build === 'mech' && developing;
-  function duplicateBonds(base) {
+  const coreCards = buildCoreCards[build];
+  const memberships = piece => pieceBonds(data, piece, match.rules);
+  const layerSupport = [amiya, mon3tr, silverash];
+  const mechOpening = build === 'mech' && match.round <= 6;
+  const airReady = pieces => pieces.some(piece => {
+    const record = data.chess(piece.id);
+    return record?.canHitFly && record.attackKind !== 'none' && record.dmgType !== 'heal';
+  });
+  const wave = build !== 'mech' && match.wave && match.round <= 8 ? fieldModel(match, player) : null;
+  const boardNeedsAir = wave && wave.flyTotal > 0 && !airReady([...player.board.values()]);
+  const shapeHasPrecision = build === 'shapeshifter' && player.bonds.preciShip?.tier >= 2;
+  const transition = wave && !shapeHasPrecision && (player.lp <= (build === 'morph-trio' ? 17 : 18) ||
+    (build === 'morph-trio' && boardNeedsAir));
+  const threats = transition && { air: wave.flyTotal,
+    ground: wave.routes.filter(route => !route.fly).reduce((sum, route) => sum + route.n, 0) };
+  const transitionValue = (base, pieces) => {
+    const card = transitionCards[base];
+    return threats && card ? transitionWaveScore(card, threats, airReady(pieces)) : 0;
+  };
+  function duplicateBonds(base, memberships) {
     const record = data.chess(base);
-    if (!record || !buildCoreCards[build].includes(base)) return [];
-    const bonds = layerTraits(data, record, record.bonds ?? []).flatMap(trait => trait.bonds);
+    if (!record || !coreCards.includes(base)) return [];
+    const bonds = layerTraits(data, record, memberships ?? record.bonds ?? []).flatMap(trait => trait.bonds);
     if (base === cloud || (trio && base === silverash)) bonds.push('skillfulShip');
     return [...new Set(bonds)].filter(id => available.includes(id));
   }
   player._regulationWantsCopy = id => {
     if (!developing) return false;
     const base = data.baseIdOf(id);
-    const useful = build === 'mech' ? base === gravel || base === cloud : duplicateBonds(base).some(bond => player.bonds[bond]?.active);
-    return useful && player.allChess().filter(piece => data.baseIdOf(piece.id) === base).length < 2;
+    const copies = player.allChess().filter(piece => data.baseIdOf(piece.id) === base);
+    const useful = build === 'mech' ? base === gravel || base === cloud : copies.some(piece =>
+      duplicateBonds(base, pieceBonds(data, piece, match.rules)).some(bond => player.bonds[bond]?.active));
+    return useful && copies.length < 2;
   };
   player._regulationCorePriority = id => {
     const base = data.baseIdOf(id);
+    if (mechOpening && base === cloud && !player.allChess().some(piece => data.baseIdOf(piece.id) === cloud)) return 9;
+    if (build === 'shapeshifter' && base === czerny && available.includes('lethaniaShip') &&
+        !player.itemCards().some(item => data.item(item.id)?.giveBondId === 'lethaniaShip') &&
+        !player.allChess().some(piece => piece.items?.some(item => data.item(item.id)?.giveBondId === 'lethaniaShip'))) return 7;
+    const owned = player.allChess();
+    if (transition && transitionCards[base] && !owned.some(piece => data.baseIdOf(piece.id) === base) &&
+        owned.filter(piece => transitionCards[data.baseIdOf(piece.id)]).length < 2) {
+      const waveValue = transitionValue(base, owned);
+      if (waveValue > 0) return Math.min(5, waveValue + 1);
+    }
+    if (layerSupport.includes(base) && support?.extra.includes(base)) return 5;
     if (player._regulationWantsCopy(id)) return mechDeveloping ? 5 : 3;
     if (trio && (base === pepe || base === silverash) && match.round < data.bossRound) {
       return available.includes('skillfulShip') ? 3 : 1;
     }
     const unit = data.chess(id);
-    return buildCoreCards[build].includes(base) || buildCoreCards[build].includes(unit?.charId) ? 2 : 0;
+    return coreCards.includes(base) || coreCards.includes(unit?.charId) ? 2 : 0;
   };
   const layerFirst = chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
   player._regulationPreviewLayerValue = layerFirst ?
     outcome => available.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0) : null;
   player._regulationLayerBonds = new Set([...available,
-    ...(!trio && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
-  const support = supportEnabled ? supportGoals(match, player, data, plan, supportBuild) : null;
+    ...(!trio && !mechOpening && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
+  const support = supportEnabled && !mechOpening ? supportGoals(match, player, data, plan, supportBuild, memberships) : null;
   player._regulationBuild = build;
-  if (!player._regulationSkillsSet) {
-    chooseFormationSkills(match, player, build);
+  const setTransitionSkills = transition && !player._regulationTransitionSkillsSet;
+  if (!player._regulationSkillsSet || setTransitionSkills) {
+    chooseFormationSkills(match, player, build, setTransitionSkills);
     player._regulationSkillsSet = true;
+    if (setTransitionSkills) player._regulationTransitionSkillsSet = true;
   }
   if (trio) player._regulationFocus = available[0] ?? null;
   if (build === 'mech') player._regulationPreferFormation = (plans, pieces) =>
@@ -89,13 +127,13 @@ export function applyFormationGoals(match, player, build) {
     const before = new Set(pieceBonds(data, piece, match.rules));
     const next = { ...piece, items: [...(piece.items ?? []), morph, ...(other ? [other] : [])] };
     const gain = pieceBonds(data, next, match.rules).filter(id => !before.has(id));
-    if (trio) {
+    if (build === 'morph-trio') {
       const rec = data.chess(piece.id);
-      const wanted = rec?.charId === wisadel ? 'arcaneShip' : build === 'morph-trio' ? trioMorphTargets[data.baseIdOf(piece.id)] : null;
+      const wanted = rec?.charId === wisadel ? (developing ? null : 'arcaneShip') : trioMorphTargets[data.baseIdOf(piece.id)];
       return available.includes(wanted) && gain.includes(wanted);
     }
-    return build === 'shapeshifter' ? gain.includes('lethaniaShip') && available.includes('lethaniaShip') :
-      gain.some(id => available.includes(id));
+    return build === 'shapeshifter' && data.baseIdOf(piece.id) === heyak &&
+      gain.includes('lethaniaShip') && available.includes('lethaniaShip');
   };
   player._regulationLineupBonus = (bonds, units) => {
     const active = Object.fromEntries(available.map(id => [id, bonds[id]]));
@@ -107,20 +145,22 @@ export function applyFormationGoals(match, player, build) {
     const earlyLethi = build === 'shapeshifter' && available.includes('lethaniaShip') && match.round <= 6 ?
       earlyLethania.filter(id => ids.includes(id)).length * 11 : 0;
     const repeaters = build !== 'mech' && developing ? [...new Set(ids)].filter(base =>
-      ids.indexOf(base) !== ids.lastIndexOf(base) && duplicateBonds(base).some(id => active[id]?.active)).length : 0;
-    const specialists = trio && developing && active.skillfulShip?.active ?
-      Number(ids.includes(pepe)) * 30 + Number(ids.includes(amiya) && ids.includes(heyak)) * 20 +
-      Number(ids.includes(mon3tr) && ids.some(id => id === heyak || id === pepe)) * 18 +
-      Number(ids.includes(silverash) && units.some(piece =>
-        data.baseIdOf(piece.id) !== silverash && pieceBonds(data, piece, match.rules).includes('kjeragShip') &&
-        pieceBonds(data, piece, match.rules).includes('skillfulShip'))) * 24 : 0;
-    const ewStrength = trio && active.arcaneShip?.active && units.some(piece =>
+      ids.indexOf(base) !== ids.lastIndexOf(base) && units.some(piece => data.baseIdOf(piece.id) === base &&
+        duplicateBonds(base, pieceBonds(data, piece, match.rules)).some(id => active[id]?.active))).length : 0;
+    const lethiCopies = build === 'shapeshifter' && developing && active.lethaniaShip?.active ? [blackKey, heyak].filter(base =>
+      units.filter(piece => data.baseIdOf(piece.id) === base && pieceBonds(data, piece, match.rules).includes('lethaniaShip')).length >= 2).length : 0;
+    const specialists = trio && developing && active.skillfulShip?.active && ids.includes(pepe) ? 30 : 0;
+    const ewStrength = build === 'morph-trio' && !developing && active.arcaneShip?.active && units.some(piece =>
       data.chess(piece.id)?.charId === wisadel && pieceBonds(data, piece, match.rules).includes('arcaneShip')) ? 44 : 0;
+    const completedTrio = build === 'morph-trio' && !developing ?
+      ['preciShip', 'arcaneShip'].filter(id => active[id]?.tier >= 2).length * 36 : 0;
+    const tempo = transition ? [...new Set(ids)].map(base => transitionValue(base, units))
+      .sort((a, b) => b - a).slice(0, 2).reduce((sum, value) => sum + value, 0) * 3 : 0;
     return lineupBonus(build, active, ranged, ids.includes(iron)) +
-      producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + specialists + ewStrength +
+      producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
       (mechDeveloping ? duplicateMechBonus(ids, active) : 0) +
-      supportLineupBonus(support, bonds, units, data, supportBuild);
+      supportLineupBonus(support, bonds, units, data, supportBuild, memberships);
   };
   const candidates = available.flatMap(id => (data.bond(id)?.members ?? []))
     .map(id => data.chess(data.baseIdOf(id))).filter(unit => unit && !unit.isHidden)
@@ -137,7 +177,7 @@ export function applyFormationGoals(match, player, build) {
       trait.bonds.filter(bond => available.includes(bond)).length * Math.min(3, trait.limit / 4), 0);
     return matches * 4 + layers;
   };
-  const targets = candidates.filter(unit => weight(unit) > 0)
+  const targets = (mechOpening ? [] : candidates).filter(unit => weight(unit) > 0)
     .sort((a, b) => weight(b) - weight(a) || a.tier - b.tier).map(unit => unit.chessId);
   const gifts = build === 'mech' ? [] : Object.keys(data.raw.chess).filter(id => {
     const unit = data.chess(id);
@@ -151,14 +191,32 @@ export function applyFormationGoals(match, player, build) {
         (build === 'shapeshifter' && (item?.giveBondId === 'lethaniaShip' || item?.canGiveBond));
     });
   });
-  plan.buy = [...new Set([...plan.buy, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
+  const owned = player.allChess();
+  const bridges = transition && owned.filter(piece => transitionCards[data.baseIdOf(piece.id)]).length < 2 ?
+    Object.keys(transitionCards).filter(id => data.chess(id)?.tier <= player.shop.level &&
+      !owned.some(piece => data.baseIdOf(piece.id) === id) && transitionValue(id, owned) > 0)
+      .sort((a, b) => transitionValue(b, owned) - transitionValue(a, owned)).slice(0, 4) : [];
+  plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
   if (trio) {
-    const covered = available.flatMap(id => player.allChess().filter(piece => (data.chess(piece.id)?.bonds ?? []).includes(id))
-      .slice(0, buildTargets[build][id][0]).map(piece => piece.id));
-    const engines = [pepe, silverash, heyak].flatMap(id => [id, data.chess(id)?.goldenId].filter(Boolean));
+    const covered = match.round <= 6 ? available.flatMap(id => player.allChess().filter(piece => (data.chess(piece.id)?.bonds ?? []).includes(id))
+      .slice(0, buildTargets[build][id][0]).map(piece => piece.id)) : [];
+    const engines = [pepe, heyak, ...(developing ? layerSupport : [])].flatMap(id => [id, data.chess(id)?.goldenId].filter(Boolean));
     plan.keep = [...new Set([...covered, ...engines])];
   }
   if (support?.keep.length) plan.keep = [...new Set([...(plan.keep ?? []), ...support.keep])];
+  if (match.round >= 8) {
+    const roster = player.allChess();
+    const highTiers = new Set(roster.filter(piece => data.chess(piece.id)?.tier >= 4).map(piece => data.baseIdOf(piece.id)));
+    if (highTiers.size >= 3) plan.sell = roster.filter(piece => {
+      const record = data.chess(piece.id);
+      const base = data.baseIdOf(piece.id);
+      if (!record || (record.tier > 2 && !(build !== 'mech' && transitionCards[base])) ||
+          plan.keep?.includes(piece.id) || player.completesChessMerge(piece.id)) return false;
+      if (coreCards.includes(base) && !earlyLethania.includes(base)) return false;
+      return !developing || !layerTraits(data, record, pieceBonds(data, piece, match.rules)).some(trait =>
+        trait.limit >= 3 && trait.bonds.some(bond => available.includes(bond)));
+    }).map(piece => piece.id);
+  }
 }
 
 function preferMechPosition(match, player, plans, pieces) {

@@ -6,8 +6,8 @@ import { setTimeout } from 'node:timers/promises';
 import test from 'node:test';
 import { buildLanes, buildRoutes, initialModel, normalLane, openingFeatures, stackLanes, validModel } from '../src/dachou-model.mjs';
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from '../src/formation-rules.mjs';
-import { supportPositionValue } from '../src/formation-support.mjs';
-import { archetto, bridge, holdMechAtTwo, sandal, shapeshifterShopLevel, visionTraitLayers } from '../src/guide-training.mjs';
+import { supportLineupBonus, supportPositionValue } from '../src/formation-support.mjs';
+import { amiya, archetto, bridge, holdMechAtTwo, mon3tr, sandal, shapeshifterShopLevel, silverash, transitionWaveScore, visionTraitLayers } from '../src/guide-training.mjs';
 import { layerMilestoneBonus, layerRewardFor, promotionTrainingReward, rateLayers, stackTrainingReward } from '../src/layer-reward.mjs';
 import { advanceLane, nextMechOpening, trainBuilds } from '../src/train-builds.mjs';
 
@@ -238,6 +238,33 @@ test('华法琳 favors a quick skill on a relevant ally in front that reaches th
   assert.ok(score > supportPositionValue([warfarin, recipient], ['11,9'], bonds, facing));
 });
 
+test('stacking support only scores for eligible recipients and uses equipment-granted bonds', () => {
+  const producer = 'producer';
+  const pieces = [silverash, amiya, mon3tr, producer].map(id => ({ id }));
+  const data = {
+    baseIdOf: id => id,
+    chess: id => ({ chessId: id, bonds: id === producer ? ['kjeragShip'] : [],
+      garrisonIds: id === producer ? ['layers'] : [] }),
+    garrison: () => ({ effectType: 'ADD_BOND', bbStr: { garrison_type: 'garrison_add_bond' }, bb: { bond_add_count: 1 } }),
+  };
+  const info = { develop: true, remaining: 4 };
+  const active = { skillfulShip: { active: true } };
+  const memberships = ({ id }) => id === producer ? ['kjeragShip', 'skillfulShip'] : [];
+  assert.equal(supportLineupBonus(info, active, pieces, data, 'encore'), 0);
+  assert.equal(supportLineupBonus(info, {}, pieces, data, 'encore', memberships), 0);
+  assert.ok(supportLineupBonus(info, active, pieces, data, 'encore', memberships) > 8);
+});
+
+test('transition units fill first anti-air coverage and favor area damage into a large wave', () => {
+  const sniper = { air: true, crowd: true };
+  const meleeControl = { control: true, crowd: true };
+  const heavy = { air: 3, ground: 12 };
+  assert.equal(transitionWaveScore(meleeControl, heavy, false), 0);
+  assert.ok(transitionWaveScore(meleeControl, heavy, true) > 0);
+  assert.ok(transitionWaveScore(sniper, heavy, false) > transitionWaveScore(sniper, heavy, true));
+  assert.ok(transitionWaveScore(sniper, heavy, true) > transitionWaveScore(sniper, { air: 3, ground: 3 }, true));
+});
+
 test('寒檀 adds two prep gains without a target tile and the economy can favor an elite 渡桥', () => {
   assert.equal(visionTraitLayers(sandal, false, false), 6);
   assert.equal(visionTraitLayers(sandal, false, true), 6);
@@ -254,6 +281,8 @@ test('guide upgrades protect low LP and keep the tier-four shop until a core is 
   const shape = { route: 7, round: 9, lp: 20, shop: 4, findsTierFour: true, hasHeyak: false, hasFinisher: true };
   assert.equal(shapeshifterShopLevel(shape), 4);
   assert.equal(shapeshifterShopLevel({ ...shape, hasHeyak: true }), 5);
+  assert.equal(shapeshifterShopLevel({ ...shape, round: 6, shop: 3, findsTierFour: false }), 4);
+  assert.equal(shapeshifterShopLevel({ ...shape, round: 6, shop: 3, findsTierFour: false, lp: 21 }), 3);
 });
 
 test('mech lineup values the three distinct core cards and only scores its two primary layer targets', () => {

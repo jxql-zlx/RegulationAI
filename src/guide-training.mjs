@@ -12,15 +12,36 @@ export const pepe = 'chess_char_5_06_a';
 export const silverash = 'chess_char_5_08_a';
 export const mon3tr = 'chess_char_5_20_a';
 export const amiya = 'chess_char_5_26_a';
-export const trioMorphTargets = Object.freeze({ [pepe]: 'preciShip', [heyak]: 'skillfulShip' });
+export const czerny = 'chess_char_3_01_a';
+export const muelsyse = 'chess_char_6_19_a';
+export const trioMorphTargets = Object.freeze({ [heyak]: 'skillfulShip', [pepe]: 'preciShip' });
 export const wisadel = 'char_1035_wisdel';
 export const arcaneGear = Object.freeze(['chess_item_3_07_e_a', 'chess_item_3_07_e_b']);
 export const earlyLethania = Object.freeze(['chess_char_1_19_a', 'chess_char_2_01_a', 'chess_char_2_07_a']);
 export const letoEncore = earlyLethania[2];
-const trioCores = Object.freeze([pepe, silverash, heyak, mon3tr, amiya, 'chess_char_2_11_a', 'chess_char_2_14_a', blackKey, wisadel]);
+export const transitionCards = Object.freeze({
+  'chess_char_1_09_a': { skill: 1, control: true, air: true }, // 卡达
+  'chess_char_1_17_a': { skill: 0, crowd: true, air: true }, // 陨星
+  'chess_char_2_11_a': { skill: 1, crowd: true, air: true }, // 云迹
+  'chess_char_2_13_a': { skill: 1, control: true, crowd: true, air: true }, // 波登可
+  'chess_char_2_14_a': { skill: 1, control: true, crowd: true }, // 承曦格雷伊
+  'chess_char_3_10_a': { skill: 1, control: true, crowd: true, air: true }, // 深巡
+  'chess_char_3_13_a': { skill: 1, control: true, crowd: true }, // 忍冬
+  'chess_char_3_15_a': { skill: 0, crowd: true, air: true }, // 水灯心
+  'chess_char_3_17_a': { skill: 1, control: true, air: true }, // 吉星
+});
+
+export function transitionWaveScore(card, threats, airCovered) {
+  const { control, crowd, air } = card;
+  if (threats.air > 0 && !airCovered && !air) return 0;
+  return Number(Boolean(control)) + Number(Boolean(crowd)) * (threats.ground >= 8 ? 3 : 1) +
+    (threats.air > 0 && air ? (airCovered ? 1 : 4) : 0);
+}
+
+const trioCores = Object.freeze([pepe, silverash, heyak, mon3tr, amiya, 'chess_char_2_11_a', 'chess_char_2_14_a', blackKey]);
 export const buildCoreCards = Object.freeze({
   mech: ['chess_char_5_22_a', 'chess_char_2_14_a', 'chess_char_2_11_a', 'chess_char_2_06_a'],
-  encore: trioCores, 'morph-trio': trioCores,
+  encore: trioCores, 'morph-trio': [...trioCores, wisadel],
   shapeshifter: [heyak, blackKey, 'chess_char_5_01_a', 'chess_char_5_11_a', ...earlyLethania],
 });
 
@@ -35,7 +56,7 @@ export function shapeshifterShopLevel({ round, route, lp, shop, hasHeyak, hasFin
   const four = route === 7 ? 7 : 8;
   if (round < 3 && lp > 12) return 1;
   if (round < three) return 2;
-  if (round < four && !(findsTierFour && round >= 6)) return 3;
+  if (round < four && !(round >= 6 && (findsTierFour || lp <= 20))) return 3;
   if (shop >= 4 && ((hasHeyak && hasFinisher && round >= (route === 8 ? 11 : 9)) || round >= 12)) return 5;
   return 4;
 }

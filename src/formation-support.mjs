@@ -18,7 +18,34 @@ export function shortSkill(data, player, id) {
   return Math.max(0, 14 - skill.spCost - Math.max(0, skill.duration ?? 0) / 2);
 }
 
-export function supportGoals(match, player, data, plan, build) {
+function bondStackSource(piece, data) {
+  const record = data.chess(piece.id);
+  return (record?.garrisonIds ?? []).some(id => {
+    const trait = data.garrison(id);
+    return trait?.effectType === 'ADD_BOND' && trait.bbStr?.garrison_type === 'garrison_add_bond' &&
+      (trait.bb?.bond_add_count ?? 0) > 0;
+  });
+}
+
+function nativeBonds(data) {
+  return piece => data.chess(piece.id)?.bonds ?? [];
+}
+
+function hasSilverashTarget(pieces, data, bonds, memberships) {
+  return pieces.some(piece => {
+    const ids = memberships(piece);
+    return data.baseIdOf(piece.id) !== silverash &&
+      ids.includes('kjeragShip') && ids.includes('skillfulShip') &&
+      (bonds.kjeragShip?.active || bonds.skillfulShip?.active);
+  });
+}
+
+function stackingTargets(pieces, data, bonds, memberships, excludeBase) {
+  return pieces.some(piece => data.baseIdOf(piece.id) !== excludeBase &&
+    bondStackSource(piece, data) && memberships(piece).some(id => bonds[id]?.active));
+}
+
+export function supportGoals(match, player, data, plan, build, memberships = nativeBonds(data)) {
   const remaining = Math.max(0, data.bossRound - match.round);
   if (remaining === 0) return null;
   const held = new Map(player.allChess().map(piece => [data.baseIdOf(piece.id), piece]));
@@ -40,9 +67,13 @@ export function supportGoals(match, player, data, plan, build) {
       const own = player.bonds.deputShip;
       if (!own?.active || (own.count === 2 && remaining >= 5)) extra.push(...deputCards);
     }
-    if (remaining >= 3 && player.shop.level >= 4 && (build !== 'mech' || player.bonds.indomShip?.tier >= 2)) {
-      extra.push(...closeSupport.filter(base => base !== 'chess_char_5_08_a' ||
-        held.size > 0 && [...held.values()].some(piece => data.chess(piece.id)?.bonds?.includes('skillfulShip'))));
+    if (remaining >= 3 && player.shop.level >= 4) {
+      const pieces = player.allChess();
+      extra.push(...closeSupport.filter(base => {
+        if (base === silverash) return hasSilverashTarget(pieces, data, player.bonds, memberships);
+        if (base === amiya || base === mon3tr) return stackingTargets(pieces, data, player.bonds, memberships, base);
+        return build !== 'mech' || player.bonds.indomShip?.tier >= 2;
+      }));
     }
     if (player.shop.level >= 4 && [...held.values()].some(piece =>
       shortSkill(data, player, piece.id) >= 4 && data.chess(piece.id)?.bonds.some(id => player.bonds[id]?.active))) {
@@ -57,7 +88,7 @@ export function supportGoals(match, player, data, plan, build) {
   return { remaining, extra, keep, develop };
 }
 
-export function supportLineupBonus(info, bonds, pieces, data, build) {
+export function supportLineupBonus(info, bonds, pieces, data, build, memberships = nativeBonds(data)) {
   if (!info?.develop) return 0;
   const { remaining } = info;
   let value = 0;
@@ -75,21 +106,17 @@ export function supportLineupBonus(info, bonds, pieces, data, build) {
     const weight = Math.max(0.4, 1 - (bonds.visiShip.layers ?? 0) / 160);
     value += Math.min(22, projected * Math.min(8, remaining) * weight * 0.45);
   }
-  const sources = units.filter(unit => (unit.garrisonIds ?? []).some(id => {
-    const trait = data.garrison(id);
-    return trait?.eventType === 'IN_BATTLE' && trait.bb?.max_add_count_per_battle >= 6;
-  })).length;
-  if (sources) {
-    for (const unit of units) {
-      const base = data.baseIdOf(unit.chessId);
-      if (base === 'chess_char_5_26_a') value += Math.min(22, sources * remaining * 1.4);
-      if (base === 'chess_char_5_20_a' && sources >= 2) value += Math.min(18, sources * remaining * 0.7);
-      const shareSilver = units.some(other => other !== unit &&
-        ['skillfulShip', 'kjeragShip'].every(id => other.bonds?.includes(id)));
-      if (base === 'chess_char_5_08_a' && shareSilver && bonds.skillfulShip?.active && build !== 'shapeshifter') {
-        value += Math.min(12, remaining * 2);
-      }
+  const bases = units.map(unit => data.baseIdOf(unit.chessId));
+  if (bases.some(base => base === amiya || base === mon3tr)) {
+    const sources = pieces.filter(piece => bondStackSource(piece, data));
+    const targets = sources.filter(piece => memberships(piece).some(id => bonds[id]?.active));
+    for (const base of bases.filter(id => id === amiya || id === mon3tr)) {
+      const count = targets.filter(piece => data.baseIdOf(piece.id) !== base).length;
+      value += Math.min(base === amiya ? 22 : 18, sources.length * Math.min(count, 2) * remaining * 0.7);
     }
+  }
+  if (bases.includes(silverash) && hasSilverashTarget(pieces, data, bonds, memberships)) {
+    value += Math.min(12, remaining * 2) * bases.filter(base => base === silverash).length;
   }
   return value;
 }
@@ -137,7 +164,7 @@ export function supportPositionValue(poses, paths, bonds, plan, build = null) {
         value += contact * 5 + relevant(behind) * 11;
       }
     }
-    if (unit.base === amiya && relevant(front)) {
+    if (unit.base === amiya && front?.capacity > 0 && relevant(front)) {
       value += Math.min(24, (cap(front) + front.cadence) * 1.5);
     }
     if (unit.base === warfarin && relevant(front) && front.cadence > 0) {
@@ -145,11 +172,13 @@ export function supportPositionValue(poses, paths, bonds, plan, build = null) {
       value += contact * relevant(front) * front.cadence * (unit.rec.isGolden ? 3.2 : 2);
     }
     if (unit.base === silverash && ['skillfulShip', 'kjeragShip'].every(id => front?.bonds.includes(id))) {
-      value += Math.min(19, cap(front)) * relevant(front);
+      const eligibleLayers = ['skillfulShip', 'kjeragShip'].filter(id => unit.layerBonds.has(id) &&
+        bonds[id]?.active && front.bonds.includes(id)).length;
+      value += Math.min(19, cap(front)) * eligibleLayers;
     }
     if (unit.base === mon3tr) {
       value += Math.min(45, poses.filter(target => target !== unit && nearby(target.tile))
-        .reduce((sum, target) => sum + Math.min(12, cap(target)) * relevant(target), 0) * 0.9);
+        .reduce((sum, target) => sum + (cap(target) > 0 ? Math.min(12, cap(target)) * relevant(target) : 0), 0) * 0.9);
     }
   }
   return value;

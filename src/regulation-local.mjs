@@ -13,11 +13,17 @@ import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
 import { bountyDraftCards } from './choices.js';
 import { createRng, deriveSeed } from '../sim/rng.js';
 
-function bringWisadel(match, player) {
+function setTrioRoster(match, player, build) {
   const limits = match.gd.diyBringLimits;
   if (!player.isBot || !limits) return;
-  const off = match._diyOff();
-  if (!Object.keys(player.diy ?? {}).length) player.synthesizeBotRoster(off, limits);
+  if (!Object.keys(player.diy ?? {}).length) player.synthesizeBotRoster(match._diyOff(), limits);
+  if (build === 'encore') {
+    const picks = Object.entries(player.diy ?? {});
+    if (picks.some(([, pick]) => pick.charId === wisadel)) {
+      player.setDiy(Object.fromEntries(picks.filter(([, pick]) => pick.charId !== wisadel)), { allowBot: true });
+    }
+    return;
+  }
   const slots = Object.keys(match.gd.raw.backups.diy.slots).filter(id => match.gd.raw.backups.diy.slots[id].tier === 5);
   const slot = slots.find(id => player.diy[id]?.charId === wisadel) ?? slots.find(id => player.diy[id]) ?? slots[0];
   if (slot) player.setDiy({ ...player.diy, [slot]: { charId: wisadel, skillIndex: 1 } }, { allowBot: true });
@@ -126,7 +132,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       const band = selectOpening(match, player, route, botPickBand);
       if (band === openingBand(route)) {
         player._regulationDeployCap = 8;
-        if (['encore', 'morph-trio'].includes(buildForRoute(route))) bringWisadel(match, player);
+        if (build === 'encore' || build === 'morph-trio') setTrioRoster(match, player, build);
       }
       return band;
     }

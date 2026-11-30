@@ -136,6 +136,10 @@ export function registerFormation(source) {
     ].join(newline)],
     ['new RehearsalRun(factories, ps.playerId, ticks, limits || {})',
       'new RehearsalRun(stackFactories, ps.playerId, ticks, limits || {})'],
+    ['        const merges = ps.completesChessMerge(s.id);', [
+      '        if (ps._regulationShopChess && !ps._regulationShopChess(s.id)) return;',
+      '        const merges = ps.completesChessMerge(s.id);',
+    ].join(newline)],
     ['        sc = buyScore(m, ps, s.id, ctx) - price;',
       "        sc = buyScore(m, ps, s.id, ctx) - price + (ps._regulationCorePriority?.(s.id) ?? 0) * 4 + (ps._regulationCorePriority && merges && ps.bandId === 'band_bonus' ? 5 : 0);"],
     ["      if (s.kind === 'chess' && !policy) {", [

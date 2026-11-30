@@ -1,7 +1,7 @@
-import { applyPlanSteps, freeHandSlot, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles } from './bot.js';
+import { applyPlanSteps, fieldModel, freeHandSlot, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles } from './bot.js';
 import { freeSlot, legalTiles, parseKey, pieceDir, placeClass, tileKey } from './board.js';
 import { extendedGrid } from '../../shared/loadoutRecord.js';
-import { isStraightAhead, mechCore } from './formation-rules.mjs';
+import { isStraightAhead, mechCore, scopeDistance } from './formation-rules.mjs';
 
 export function mechRangeRecord(player, chess) {
   const record = rangeRec(player, chess);
@@ -23,7 +23,7 @@ function gravelLayout(player, pieces, plan) {
   return { data, units, irons, gravel, fronts, active, misplaced };
 }
 
-function seatGravel(player, base, layout, excluded = new Set()) {
+function seatGravel(player, base, layout, excluded = new Set(), leader = null) {
   const { data, units, irons, gravel, fronts } = layout;
   const movable = units.filter(piece => !irons.includes(piece) && !excluded.has(piece.uid));
   const feed = gravel.filter(piece => !excluded.has(piece.uid));
@@ -45,9 +45,18 @@ function seatGravel(player, base, layout, excluded = new Set()) {
     return [piece.uid, valid.sort((a, b) => distance(a) - distance(b))];
   }));
   const feedTiles = new Set(feed.flatMap(piece => tiles.get(piece.uid)));
-  const options = irons.map(piece => tiles.get(piece.uid).flatMap(tile =>
-    [base.dirOf(piece.uid), ...PLAN_DIRS.filter(dir => dir !== base.dirOf(piece.uid))]
-      .map(dir => ({ tile, dir, front: fronts(piece, tile, dir).filter(key => feedTiles.has(key)) }))));
+  const options = irons.map(piece => {
+    const record = leader ? mechRangeRecord(player, data.chess(piece.id)) : null;
+    return tiles.get(piece.uid).flatMap(tile => {
+      const anchor = parseKey(tile);
+      const scope = Boolean(leader?.centers?.some(center => scopeDistance(anchor, center)));
+      return [base.dirOf(piece.uid), ...PLAN_DIRS.filter(dir => dir !== base.dirOf(piece.uid))].map(dir => {
+        const reachesLeader = leader && rangeTiles(record, ...anchor, dir).some(key => leader.tiles.has(key));
+        return { tile, dir, front: fronts(piece, tile, dir).filter(key => feedTiles.has(key)),
+          priority: reachesLeader ? 1 + Number(scope) : 0 };
+      });
+    }).sort((a, b) => b.priority - a.priority);
+  });
   const capacity = options.map(list => Math.max(0, ...list.map(option => option.front.length)));
   const fixed = new Map();
   function place(index, covered) {
@@ -102,18 +111,21 @@ export function constrainGravelPlans(match, player, pieces, plans) {
   const compatible = plans.map(plan => ({ plan, layout: gravelLayout(player, pieces, plan) })).filter(({ layout }) =>
     !base.active || (layout.irons.length && layout.gravel.length >= base.gravel.length));
   const valid = compatible.filter(({ layout }) => !layout.misplaced.length).map(({ plan }) => plan);
+  const leader = base.active && !match.wave ? fieldModel(match, player, true).lead : null;
+  const aimed = leader ? compatible.slice(0, 3).map(({ plan, layout }) =>
+    seatGravel(player, plan, layout, new Set(), leader)).filter(Boolean) : [];
   // Keep several existing tactical priorities in the rehearsal when their layouts can be repaired.
   const repairs = compatible.filter(({ layout }) => layout.misplaced.length).slice(0, 3)
     .map(({ plan, layout }) => seatGravel(player, plan, layout)).filter(Boolean);
-  if (repairs.length) return [...valid.slice(0, 2), ...repairs, ...valid.slice(2)];
+  if (aimed.length || repairs.length) return [...aimed, ...valid.slice(0, 2), ...repairs, ...valid.slice(2)];
   if (valid.length) return valid;
   const excluded = new Set();
   const withdrawOrder = [...base.misplaced, ...base.gravel.filter(piece => !base.misplaced.includes(piece))];
-  let repaired = seatGravel(player, plans[0], base, excluded);
+  let repaired = seatGravel(player, plans[0], base, excluded, leader);
   for (const piece of withdrawOrder) {
     if (repaired) break;
     excluded.add(piece.uid);
-    repaired = seatGravel(player, plans[0], base, excluded);
+    repaired = seatGravel(player, plans[0], base, excluded, leader);
   }
   for (const uid of excluded) benchGravel(match, player, uid);
   return [repaired];
