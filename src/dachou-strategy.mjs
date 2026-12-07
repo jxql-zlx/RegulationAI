@@ -1,7 +1,7 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, equipItems } from './bot.js';
 import { applyFormationGoals, constrainCourtyardPlans, formationCandidates } from './build-formations.mjs';
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
-import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, logos, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 import { commandView } from './bandCommands.js';
 import { buildRoutes } from './dachou-model.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
@@ -85,28 +85,47 @@ function updatePlan(match, player, route) {
   player._botSelf = { round: match.round, plan };
 }
 
+function switchCourtyardToHeyak(match, player, data) {
+  if (player._regulationCourtyardSwitched || match.round < 11 || !findUnit(data, player, heyak)) return false;
+  if (match.round < 13 && player.lp > 12 && findUnit(data, player, archetto) &&
+      !(match.round === 12 && (player.bonds.preciShip?.active || !match.bondPlayable('preciShip')))) return false;
+  player._regulationCourtyardSwitched = true;
+  return true;
+}
+
 function updateSpecialist(match, player, route) {
   const build = buildForRoute(route);
   const spec = specialistBuilds[build];
   const data = player.gd || match.gd;
   const tempo = buildRoutes[route].endsWith('-accelerated') ? -1 : buildRoutes[route].endsWith('-reserve') ? 1 : 0;
   const level = 1 + spec.schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
-  const cross = build === 'dur-nar-courtyard' && match.wave &&
-    ({ archetto, heyak })[process.env.REGULATION_COURTYARD_CORE];
+  const variant = build === 'dur-nar-courtyard' && ({ archetto, heyak })[process.env.REGULATION_COURTYARD_CORE];
+  const requested = match.wave && variant;
+  const lead = Boolean(variant && !match.wave && match.round >= data.bossRound);
+  player._regulationCourtyardFinal = lead;
+  if (requested === heyak) switchCourtyardToHeyak(match, player, data);
+  const bridgeWithArchetto = requested === heyak && !player._regulationCourtyardSwitched;
+  const cross = bridgeWithArchetto ? archetto : requested;
+  const emphasis = requested === archetto ? ['skillfulShip', 'visiShip', 'preciShip'] :
+    bridgeWithArchetto ? ['preciShip', 'visiShip'] :
+      requested === heyak || lead ? ['preciShip', 'arcaneShip'] : [];
   player._regulationCourtyardCenter = cross || null;
-  const priorities = [...new Set([...(cross ? data.chess(cross)?.bonds ?? [] : []), ...Object.keys(spec.bonds)])]
-    .filter(id => match.bondPlayable(id));
+  player._regulationCourtyardBonds = emphasis.filter(id => match.bondPlayable(id));
+  const priorities = [...new Set([...emphasis, ...Object.keys(spec.bonds)])].filter(id => match.bondPlayable(id));
   const supports = ['chess_char_4_26_a', amiya];
-  const core = cross ? [cross, ...supports, ...spec.core.filter(id => id !== 'chess_char_4_23_a')] : spec.core;
+  const core = cross ? [cross, requested, ...supports, ...spec.core.filter(id => id !== 'chess_char_4_23_a')] : spec.core;
+  const early = requested === archetto ? ['chess_char_1_09_a', 'chess_char_1_13_a', cloud, greyy] :
+    requested === heyak ? ['chess_char_1_07_a', 'chess_char_2_01_a', greyy, 'chess_char_2_24_a',
+      ...(bridgeWithArchetto ? [bridge, sandal] : [])] : [];
   const items = Object.values(data.raw.items).filter(item =>
     spec.itemBonds?.includes(item.giveBondId) && match.bondPlayable(item.giveBondId))
     .map(item => item.id);
   player._botSelf = { round: match.round, plan: {
-    bonds: priorities.map((id, index) => ({ id, priority: 5 - index })),
-    buy: [...new Set([...core, ...spec.early])],
-    ...(cross ? { keep: [cross, ...supports] } : {}),
-    economy: { level, maxRefreshes: tempo === 1 ? 8 : 6 },
-    items: { buy: items },
+    bonds: priorities.map((id, index) => ({ id, priority: Math.max(1, 5 - index) })),
+    buy: [...new Set([...(variant && match.round >= 12 ? [logos] : []), ...core, ...early, ...spec.early])],
+    ...(variant ? { keep: [logos, ...(cross ? [cross, ...supports] : [])] } : {}),
+    economy: { level: lead ? data.maxShopLevel : level, maxRefreshes: lead || bridgeWithArchetto || tempo === 1 ? 8 : 6 },
+    items: { buy: variant && match.round >= 9 ? [...items, ...scopes] : items, ...(variant && { keep: scopes }) },
   } };
 }
 
@@ -317,14 +336,39 @@ function markCourtyardCarry(match, player) {
   if (pick) player.useCommand(view.effectId, pick);
 }
 
+function equipCourtyardFinisher(match, player) {
+  if (!player._regulationCourtyardFinal) return;
+  const data = player.gd || match.gd;
+  const target = findUnit(data, player, logos);
+  if (!target || hasGear(target, scopes)) return;
+  const item = player.itemCards().filter(it => scopes.includes(it.id))
+    .sort((a, b) => Number(data.item(b.id)?.isGolden) - Number(data.item(a.id)?.isGolden))[0];
+  if (!item) return;
+  const worn = target.items ?? [];
+  const replace = worn.length >= data.equipSlots(target.id) ? worn.at(-1)?.uid : null;
+  player.equip(item.uid, target.uid, replace);
+}
+
 const prep = createBotPrepSteps({
   equipItems(match, player) {
+    equipCourtyardFinisher(match, player);
     equipItems(match, player);
-    if (player._regulationBuild === 'dur-nar-courtyard') markCourtyardCarry(match, player);
-    else if (player.command) botUseCommand(match, player, true);
+    if (player._regulationBuild === 'dur-nar-courtyard') {
+      if (match.wave && process.env.REGULATION_COURTYARD_CORE === 'heyak' &&
+          switchCourtyardToHeyak(match, player, player.gd || match.gd)) {
+        player._regulationCourtyardCenter = heyak;
+        player._regulationCourtyardBonds = ['preciShip', 'arcaneShip'].filter(id => match.bondPlayable(id));
+        applyFormationGoals(match, player, 'dur-nar-courtyard');
+      }
+      markCourtyardCarry(match, player);
+    } else if (player.command) botUseCommand(match, player, true);
   },
   buyLoopSteps: phoneLoop,
-  ready: readyWithGravelInFront,
+  ready(player) {
+    equipCourtyardFinisher(player.m, player);
+    if (player._regulationCourtyardCenter) markCourtyardCarry(player.m, player);
+    return readyWithGravelInFront(player);
+  },
   arrangeSteps: (match, player, options) => arrangeSteps(match, player,
     { ...options, candidatePlans: adaptiveCandidatePlansSteps, finalCandidates: revised ? formationCandidates : null,
       constrainPlans: (m, ps, pieces, plans) =>
@@ -338,6 +382,14 @@ export function* startDachou(match, player, options, route) {
   const build = buildForRoute(route);
   if (revised) applyFormationGoals(match, player, build);
   const data = player.gd || match.gd;
+  const seeksFinisher = build === 'dur-nar-courtyard' && process.env.REGULATION_COURTYARD_CORE &&
+    player._botSelf.plan.buy.includes(logos) && !findUnit(data, player, logos) &&
+    player.shop.level === data.maxShopLevel - 1;
+  if (seeksFinisher && (player._regulationCourtyardFinal ||
+      (match.round === data.bossRound - 1 && player.lp > 8))) {
+    const reserve = player._regulationCourtyardFinal ? 2 : 3;
+    if (player.funds >= Math.max(0, player.shop.upgradePrice) + reserve) player.levelUp();
+  }
   player._regulationShopChess = build === 'mech' && match.round <= 6 && findUnit(data, player, iron) ?
     id => player._botSelf.plan.buy.includes(data.baseIdOf(id)) : null;
   player.autoPickCommands();

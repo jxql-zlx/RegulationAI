@@ -8,6 +8,7 @@ export const bridge = 'chess_char_2_17_a';
 export const sandal = 'chess_char_4_27_a';
 export const blackKey = 'chess_char_4_01_a';
 export const heyak = 'chess_char_4_18_a';
+export const logos = 'chess_char_6_08_a';
 export const pepe = 'chess_char_5_06_a';
 export const silverash = 'chess_char_5_08_a';
 export const mon3tr = 'chess_char_5_20_a';
