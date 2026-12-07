@@ -1,3 +1,5 @@
+import { specialistBuilds } from './specialist-builds.mjs';
+
 export function skillfulCovers(source, target, layers) {
   const rowDistance = Math.abs(source[0] - target[0]);
   const colDistance = Math.abs(source[1] - target[1]);
@@ -44,6 +46,7 @@ const trioTargets = { preciShip: [3, 104], skillfulShip: [2, 72], arcaneShip: [3
 export const isTrio = build => build === 'encore' || build === 'morph-trio';
 
 export const buildTargets = Object.freeze({
+  ...Object.fromEntries(Object.entries(specialistBuilds).map(([name, spec]) => [name, spec.bonds])),
   encore: trioTargets,
   'morph-trio': trioTargets,
   mech: { indomShip: [3, 130], skillfulShip: [2, 120] },

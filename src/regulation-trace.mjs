@@ -18,6 +18,7 @@ export function openRoundTrace(match, player) {
     sell: uid => label(data, player.find(uid)?.piece),
     refresh: () => null,
     levelUp: () => null,
+    useCommand: (effect, target) => ({ effect, target: label(data, target?.uid == null ? null : player.find(target.uid)?.piece) }),
     equip: (item, carrier) => ({ item: label(data, player.find(item)?.piece), carrier: label(data, player.find(carrier)?.piece) }),
   };
   for (const [method, detail] of Object.entries(methods)) {

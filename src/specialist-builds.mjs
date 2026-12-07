@@ -1,0 +1,33 @@
+export const specialistBuilds = Object.freeze({
+  'dur-nar-courtyard': {
+    bands: ['band_limit'],
+    bonds: { skillfulShip: [2, 60], preciShip: [3, 52], arcaneShip: [3, 36], visiShip: [2, 32] },
+    early: ['chess_char_3_16_a', 'chess_char_2_17_a', 'chess_char_1_06_a'],
+    core: ['chess_char_4_23_a', 'chess_char_4_26_a', 'chess_char_5_06_a', 'chess_char_5_08_a',
+      'chess_char_5_20_a', 'chess_char_5_26_a'],
+    skills: { chess_char_3_16_a: 0, chess_char_4_23_a: 0, chess_char_4_26_a: 1, chess_char_5_06_a: 0 },
+    schedule: [2, 4, 6, 9, 13],
+  },
+  'stalwart-victoria': {
+    bands: ['band_victoria', 'band_harold'],
+    bonds: { victoriaShip: [6, 130], steadShip: [3, 74], arcaneShip: [2, 29] },
+    early: ['chess_char_1_05_a', 'chess_char_1_06_a', 'chess_char_2_09_a', 'chess_char_2_10_a',
+      'chess_char_2_12_a', 'chess_char_3_15_a', 'chess_char_3_21_a'],
+    core: ['chess_char_4_14_a', 'chess_char_4_15_a', 'chess_char_5_14_a', 'chess_char_6_02_a',
+      'chess_char_5_17_a', 'chess_char_6_15_a'],
+    skills: { chess_char_4_14_a: 0, chess_char_3_21_a: 0 },
+    itemBonds: ['victoriaShip', 'steadShip'],
+    schedule: [2, 4, 6, 9, 12],
+  },
+  'raid-kazimierz': {
+    bands: ['band_mlynar', 'band_kazimier'],
+    bonds: { kazimierzShip: [6, 132], raidShip: [2, 64], indomShip: [2, 29] },
+    early: ['chess_char_1_04_a', 'chess_char_2_06_a', 'chess_char_2_21_a', 'chess_char_3_12_a',
+      'chess_char_3_20_a'],
+    core: ['chess_char_4_12_a', 'chess_char_4_13_a', 'chess_char_5_24_a', 'chess_char_6_05_a',
+      'chess_char_6_13_a', 'chess_char_6_14_a'],
+    skills: { chess_char_3_12_a: 2, chess_char_4_12_a: 1, chess_char_6_13_a: 0 },
+    itemBonds: ['kazimierzShip', 'raidShip'],
+    schedule: [2, 4, 6, 9, 12],
+  },
+});

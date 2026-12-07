@@ -1,7 +1,10 @@
-import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps } from './bot.js';
+import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, equipItems } from './bot.js';
 import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
 import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { commandView } from './bandCommands.js';
+import { buildRoutes } from './dachou-model.mjs';
+import { specialistBuilds } from './specialist-builds.mjs';
 import { isTrio, mechCore } from './formation-rules.mjs';
 
 export const mechBand = 'band_mech';
@@ -27,15 +30,17 @@ function findUnit(data, player, base, eligible) {
 const hasMorph = piece => Boolean(piece?.items?.some(item => item.id === morph));
 const hasGear = (piece, items) => Boolean(piece?.items?.some(item => items.includes(item.id)));
 
-export const openingBand = route => route < 3 ? mechBand :
-  [3, 5, 6].includes(route) ? 'band_bonus' : 'band_damaztic';
-export const buildForRoute = route => route < 3 ? 'mech' : route >= 9 ? 'morph-trio' :
-  openingBand(route) === 'band_bonus' ? 'encore' : 'shapeshifter';
+const specialistName = route => buildRoutes[route]?.replace(/-(accelerated|reserve)$/, '');
+export const openingBand = route => specialistBuilds[specialistName(route)]?.bands[0] ?? (route < 3 ? mechBand :
+  [3, 5, 6].includes(route) ? 'band_bonus' : 'band_damaztic');
+export const buildForRoute = route => specialistBuilds[specialistName(route)] ? specialistName(route) :
+  route < 3 ? 'mech' : route >= 9 ? 'morph-trio' : openingBand(route) === 'band_bonus' ? 'encore' : 'shapeshifter';
+export const openingBands = route => specialistBuilds[buildForRoute(route)]?.bands ?? [openingBand(route)];
 
 export function selectOpening(match, player, route, fallback) {
   const data = player.gd || match.gd;
-  const band = openingBand(route);
-  if (data.bandIds().includes(band) && !match.bandTaken(band, player.playerId)) {
+  const band = openingBands(route).find(id => data.bandIds().includes(id) && !match.bandTaken(id, player.playerId));
+  if (band) {
     match.rngBots();
     return band;
   }
@@ -43,6 +48,7 @@ export function selectOpening(match, player, route, fallback) {
 }
 
 function updatePlan(match, player, route) {
+  if (specialistBuilds[buildForRoute(route)]) return updateSpecialist(match, player, route);
   if (route >= 3) return updateAlternative(match, player, route);
   const data = player.gd || match.gd;
   const [release, refreshes] = schedules[route];
@@ -77,6 +83,24 @@ function updatePlan(match, player, route) {
     },
   };
   player._botSelf = { round: match.round, plan };
+}
+
+function updateSpecialist(match, player, route) {
+  const build = buildForRoute(route);
+  const spec = specialistBuilds[build];
+  const data = player.gd || match.gd;
+  const tempo = buildRoutes[route].endsWith('-accelerated') ? -1 : buildRoutes[route].endsWith('-reserve') ? 1 : 0;
+  const level = 1 + spec.schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
+  const priorities = Object.keys(spec.bonds).filter(id => match.bondPlayable(id));
+  const items = Object.values(data.raw.items).filter(item =>
+    spec.itemBonds?.includes(item.giveBondId) && match.bondPlayable(item.giveBondId))
+    .map(item => item.id);
+  player._botSelf = { round: match.round, plan: {
+    bonds: priorities.map((id, index) => ({ id, priority: 5 - index })),
+    buy: [...spec.core, ...spec.early],
+    economy: { level, maxRefreshes: tempo === 1 ? 8 : 6 },
+    items: { buy: items },
+  } };
 }
 
 function updateAlternative(match, player, route) {
@@ -272,7 +296,25 @@ function* phoneLoop(match, player, options) {
   buyAndEquip();
 }
 
+function markCourtyardCarry(match, player) {
+  if (player.bandId !== 'band_limit' || player._regulationBuild !== 'dur-nar-courtyard' || !match.wave) return;
+  const view = commandView(player);
+  if (!view?.usable) return;
+  const data = player.gd || match.gd;
+  const priorities = ['chess_char_4_23_a', pepe, cloud];
+  const onBoard = new Set([...player.board.values()].map(piece => piece.uid));
+  const targets = view.targets.filter(target => onBoard.has(target.uid));
+  const base = target => data.baseIdOf(player.find(target.uid)?.piece.id);
+  const pick = priorities.map(id => targets.find(target => base(target) === id)).find(Boolean);
+  if (pick) player.useCommand(view.effectId, pick);
+}
+
 const prep = createBotPrepSteps({
+  equipItems(match, player) {
+    equipItems(match, player);
+    if (player._regulationBuild === 'dur-nar-courtyard') markCourtyardCarry(match, player);
+    else if (player.command) botUseCommand(match, player, true);
+  },
   buyLoopSteps: phoneLoop,
   ready: readyWithGravelInFront,
   arrangeSteps: (match, player, options) => arrangeSteps(match, player,

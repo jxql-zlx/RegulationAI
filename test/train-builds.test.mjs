@@ -94,7 +94,7 @@ test('each pace variant belongs to one independently trainable build', () => {
   const all = Object.values(buildLanes).flat();
   assert.deepEqual([...all].sort(), [...buildRoutes].sort());
   for (const profiles of Object.values(buildLanes)) assert.ok(validModel(initialModel(1, profiles.length), profiles.length));
-  assert.equal(Object.keys(stackLanes).length, 4);
+  assert.equal(Object.keys(stackLanes).length, Object.keys(buildLanes).length);
   for (const [profile, variants] of Object.entries(stackLanes)) assert.deepEqual(variants, buildLanes[normalLane(profile)]);
 });
 
@@ -127,11 +127,12 @@ test('training waits for the current batch before starting the remaining lanes',
     writeFileSync(join(openingDir, `${seed}.json`), JSON.stringify(opening));
     return [{ victory: false, stageId, bossId, bossRound: 14, roundsPassed: 4, players: [] }];
   };
-  const lanes = await trainBuilds({ level: 15, seed: 1, games: 1, limit: 20, results, run, includeStacks: true, jobs: 4 });
-  assert.equal(lanes.length, 8);
+  const lanes = await trainBuilds({ level: 15, seed: 1, games: 1, limit: 20, results, run, includeStacks: true, excludeArchived: true, jobs: 4 });
+  assert.equal(lanes.length, 10);
+  assert.equal(lanes.some(lane => /^(dachou|shapeshifter)-/.test(lane.profile)), false);
   assert.equal(peak, 4);
   assert.equal(active, 0);
-  assert.deepEqual(events, Array.from({ length: 16 }, (_, i) => i % 8 < 4 ? 'started' : 'finished'));
+  assert.deepEqual(events, [...Array.from({ length: 16 }, (_, i) => i % 8 < 4 ? 'started' : 'finished'), 'started', 'started', 'finished', 'finished']);
 });
 
 test('a real merge, an encore pick and a core reward receive independent credit', () => {

@@ -187,7 +187,7 @@ async function main() {
     if (!['best-clear', 'adjacent-levels'].includes(stallMode)) throw new Error('--stall-mode 必须是 best-clear 或 adjacent-levels。');
     const fixedLevel = values['fixed-level'] ? level : null;
     const training = await trainBuilds({ ...options, games: fixedLevel === null && values.games === undefined ? null : games,
-      fixedLevel, excludeMech: true,
+      fixedLevel, excludeArchived: true,
       limit: integer('stall', stallMode === 'adjacent-levels' ? 20 : 15, 1, 1000), stallMode, fromSeed, fromBuilds,
       results: resultFolder, run: benchmark, resume: values.resume,
       includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });

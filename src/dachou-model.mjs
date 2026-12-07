@@ -1,3 +1,6 @@
+import { specialistBuilds } from './specialist-builds.mjs';
+
+const specialistRoutes = Object.keys(specialistBuilds);
 const stages = [2, 3, 4, 5, 6, 9, 10, 11, 12];
 const bosses = [1, 2, 3, 4, 6, 7, 11, 12, 13, 17];
 export const routeBonds = Object.freeze(['kazimierzShip', 'indomShip', 'ursusShip', 'skillfulShip', 'preciShip', 'miraShip',
@@ -6,19 +9,21 @@ export const inputCount = stages.length + bosses.length + routeBonds.length + 1;
 const hiddenCount = 16;
 export const routes = Object.freeze(['dachou-early', 'dachou-hold', 'dachou-late', 'encore', 'shapeshifter']);
 export const buildRoutes = Object.freeze([...routes, 'encore-accelerated', 'encore-reserve',
-  'shapeshifter-accelerated', 'shapeshifter-reserve', 'morph-trio', 'morph-trio-accelerated', 'morph-trio-reserve']);
+  'shapeshifter-accelerated', 'shapeshifter-reserve', 'morph-trio', 'morph-trio-accelerated', 'morph-trio-reserve',
+  ...specialistRoutes.flatMap(name => [name, name + '-accelerated', name + '-reserve'])]);
 export const buildLanes = Object.freeze({
   'dachou-lane': ['dachou-hold', 'dachou-early', 'dachou-late'],
   'encore-lane': ['encore', 'encore-accelerated', 'encore-reserve'],
   'shapeshifter-lane': ['shapeshifter', 'shapeshifter-accelerated', 'shapeshifter-reserve'],
   'morph-trio-lane': ['morph-trio', 'morph-trio-accelerated', 'morph-trio-reserve'],
+  ...Object.fromEntries(specialistRoutes.map(name => [name + '-lane', [name, name + '-accelerated', name + '-reserve']])),
 });
 export const stackLanes = Object.freeze(Object.fromEntries(Object.entries(buildLanes)
   .map(([profile, variants]) => [profile.replace(/-lane$/, '-stack'), variants])));
 export const normalLane = profile => profile.replace(/-stack$/, '-lane');
 export const needsModel = profile => profile === 'dachou-model' || Object.hasOwn(buildLanes, profile) || Object.hasOwn(stackLanes, profile);
 export const dachouProfiles = Object.freeze([...buildRoutes, 'dachou-model', ...Object.keys(buildLanes), ...Object.keys(stackLanes)]);
-export const archivedProfile = profile => profile.startsWith('dachou-');
+export const archivedProfile = profile => profile.startsWith('dachou-') || profile === 'shapeshifter' || profile.startsWith('shapeshifter-');
 export const parameterCount = hiddenCount * (inputCount + 1) + routes.length * (hiddenCount + 1);
 
 export function routeMask(disabled = []) {

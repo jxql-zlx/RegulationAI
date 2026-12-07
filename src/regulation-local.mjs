@@ -6,7 +6,8 @@ import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, stackLanes, validModel } from './dachou-model.mjs';
-import { buildForRoute, endDachou, mechBand, openingBand, selectOpening, startDachou } from './dachou-strategy.mjs';
+import { buildForRoute, endDachou, mechBand, openingBands, selectOpening, startDachou } from './dachou-strategy.mjs';
+import { specialistBuilds } from './specialist-builds.mjs';
 import { buildTargets } from './formation-rules.mjs';
 import { buildCoreCards, wisadel } from './guide-training.mjs';
 import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
@@ -90,7 +91,7 @@ const policy = {
 const base = profile.legacyLayout ? LEGACY_BOT : ADAPTIVE_BOT;
 const prep = profile.shopping ? createBotPrepSteps({ arrangeSteps: adaptiveArrangeSteps }, policy) : base;
 const usesCustomShopping = match => profile.shopping && match.round <= (profile.shopThrough ?? Infinity);
-const usesDachou = player => routeByPlayer.has(player) && player.bandId === openingBand(routeByPlayer.get(player));
+const usesDachou = player => routeByPlayer.has(player) && openingBands(routeByPlayer.get(player)).includes(player.bandId);
 
 function pickOtherBand(match, player) {
   const { forced, pairs } = botBandWeights(match, player);
@@ -134,11 +135,11 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
         const possible = Object.keys(buildTargets[build] ?? {}).filter(id => match.bondPlayable(id));
         writeFileSync(join(openingDir, `${match.seed}.json`), JSON.stringify({ level, seed: match.seed,
           stageId: match.stageId, bossId: match.bossId, disabled, banned, possible, input, route: picked,
-          coreCards: buildCoreCards[build], mech }));
+          coreCards: specialistBuilds[build]?.core ?? buildCoreCards[build], mech }));
       }
       if (!allowed) return pickOtherBand(match, player);
       const band = selectOpening(match, player, route, botPickBand);
-      if (band === openingBand(route)) {
+      if (openingBands(route).includes(band)) {
         player._regulationDeployCap = 8;
         if (build === 'encore' || build === 'morph-trio') setTrioRoster(match, player, build);
       }

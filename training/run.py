@@ -26,17 +26,23 @@ def optimize(args):
         study_name="regulation-local", storage=f"sqlite:///{db.as_posix()}",
         direction="maximize", load_if_exists=True, sampler=optuna.samplers.TPESampler(seed=args.seed),
     )
+    if args.models:
+        candidates = tuple(route for route in ROUTES if
+                           (Path(args.models) / (route + "-lane") / "model.json").is_file())
+        if not candidates:
+            raise ValueError("模型目录没有当前打法的检查点")
+    else:
+        candidates = (*ROUTES, "steady", "economy", "balanced")
     settings = {"host": args.host, "version": args.version, "level": args.level, "seed": args.seed,
-                "games": args.games, "models": args.models}
+                "games": args.games, "models": args.models, "profiles": list(candidates)}
     if study.trials and study.user_attrs.get("settings") != settings:
         raise ValueError("现有数据库的对局设置不同，请使用新的 --output")
     study.set_user_attr("settings", settings)
 
     if args.smoke:
-        study.enqueue_trial({"profile": "encore"}, skip_if_exists=True)
+        study.enqueue_trial({"profile": candidates[0]}, skip_if_exists=True)
     with Bridge(args.host, args.version) as bridge:
         def evaluate(trial):
-            candidates = ROUTES if args.models else (*ROUTES, "steady", "economy", "balanced")
             profile = trial.suggest_categorical("profile", candidates)
             seats = seats_for([profile], args.models)
             if profile in ("steady", "economy", "balanced"):

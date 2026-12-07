@@ -50,7 +50,7 @@ export function installStrategy(host, rules) {
   const registered = registerStrategy(original);
   for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
     'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
-    'guide-training.mjs', 'mech-opening.mjs']) {
+    'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }

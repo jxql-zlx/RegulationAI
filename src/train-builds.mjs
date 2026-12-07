@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildLanes, curriculum, fit, hiddenBonus, initialModel, matchReward, normalLane, scores, stackLanes, validModel } from './dachou-model.mjs';
+import { archivedProfile, buildLanes, curriculum, fit, hiddenBonus, initialModel, matchReward, normalLane, scores, stackLanes, validModel } from './dachou-model.mjs';
 import { writeAtomically } from './install.mjs';
 import { layerRewardFor, promotionTrainingReward, rateLayers, stackTrainingReward } from './layer-reward.mjs';
 
@@ -68,7 +68,7 @@ function formationReward(result, bonds) {
 }
 
 export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed, fromBuilds, fromDachouBuilds,
-  stallMode = 'best-clear', includeStacks = false, onlyBuild, excludeMech = false, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null, jobs = 2 }) {
+  stallMode = 'best-clear', includeStacks = false, onlyBuild, excludeArchived = false, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null, jobs = 2 }) {
   if ([fromBuilds, fromDachouBuilds].includes(seed) || (fromSeed !== undefined && (fromBuilds ?? fromDachouBuilds) !== undefined)) {
     throw new Error('续训需使用新种子，并且只指定一个来源。');
   }
@@ -95,7 +95,9 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     if (filtered && (old || parent) && !(old ?? parent).filtered) {
       throw new Error(`${profile} 的旧权重含未筛选对局，请用新种子从合格对局单独训练。`);
     }
-    if (!old && parentPath && !parent && profile !== 'morph-trio-lane' && profile !== 'morph-trio-stack') {
+    const newLane = ['morph-trio', 'dur-nar-courtyard', 'stalwart-victoria', 'raid-kazimierz']
+      .includes(normalLane(profile).replace(/-lane$/, ''));
+    if (!old && parentPath && !parent && !newLane) {
       throw new Error(`找不到 ${profile} 的来源检查点。`);
     }
     if (old && !resume) throw new Error(`${profile} 已有训练记录，请用 --resume。`);
@@ -139,7 +141,7 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     for (let i = 0; state.status === 'running' && (games == null || i < games); i++) {
       const attempt = history.filter(x => !x.inherited).length;
       let startSeed = filtered ? seedCursor : seed + attempt;
-      if (excludeMech && seed < 200000 && startSeed >= 200000) startSeed += 20;
+      if (excludeArchived && seed < 200000 && startSeed >= 200000) startSeed += 20;
       const admitted = filtered ? nextMechOpening(screenMechSeed, state.level, startSeed) : null;
       const matchSeed = admitted?.seed ?? startSeed;
       const label = `builds-${seed}-${profile}-${matchSeed}`;
@@ -194,7 +196,7 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
   }
   const lanes = includeStacks ? { ...buildLanes, ...stackLanes } : buildLanes;
   const selected = Object.entries(lanes).filter(([profile]) =>
-    (!excludeMech || normalLane(profile) !== 'dachou-lane') &&
+    (!excludeArchived || !archivedProfile(profile)) &&
     (!onlyBuild || normalLane(profile) === onlyBuild + '-lane'));
   if (!selected.length) throw new Error(`没有与 ${onlyBuild} 对应的训练打法。`);
   const all = [];

@@ -13,7 +13,8 @@ from pettingzoo import AECEnv
 ROOT = Path(__file__).resolve().parents[1]
 ACTION_COUNT = 96
 OBS_SIZE = 12 + 4 * ACTION_COUNT
-ROUTES = ("encore", "shapeshifter", "morph-trio")
+COOP_ROUTES = ("dur-nar-courtyard", "stalwart-victoria", "raid-kazimierz")
+ROUTES = ("encore", "morph-trio", *COOP_ROUTES)
 
 
 class MatchError(RuntimeError):
@@ -133,7 +134,7 @@ class CoopEnv(AECEnv):
 
     def __init__(self, host="", version="", models=None, difficulty="FUNNY"):
         super().__init__()
-        self.seats = seats_for(ROUTES, models)
+        self.seats = seats_for(COOP_ROUTES, models)
         self.bridge = Bridge(host, version)
         self.difficulty = difficulty
         self.possible_agents = [f"seat_{index}" for index in range(len(self.seats))]
