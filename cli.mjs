@@ -27,7 +27,7 @@ const { positionals, values } = parseArgs({
     stall: { type: 'string' }, 'stall-mode': { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
     'fixed-level': { type: 'boolean' },
-    'only-build': { type: 'string' },
+    'only-build': { type: 'string' }, 'courtyard-core': { type: 'string' },
     'round-three-slot': { type: 'string' }, 'opening-bounty': { type: 'boolean' },
   },
 });
@@ -98,7 +98,7 @@ async function benchmark({ profile, seed, games, level, label, jobs, trace = fal
   const env = { ...process.env, REGULATION_AI_PROFILE: profile === 'legacy' ? 'draft' : profile,
     REGULATION_AI_TRACE: trace ? traceTemporary : '', REGULATION_DACHOU_OPENINGS: openingDir,
     REGULATION_DACHOU_MODEL: modelPath(profile, weightsPath), REGULATION_STACK_POLICY: stacking ? 'layers' : hybrid ? 'hybrid' : '',
-    REGULATION_OPENING_BOUNTY: openingBounty ? '1' : '' };
+    REGULATION_OPENING_BOUNTY: openingBounty ? '1' : '', REGULATION_COURTYARD_CORE: values['courtyard-core'] ?? '' };
   if (roundThreeSlot !== undefined) env.REGULATION_ROUND_THREE_SLOT = String(roundThreeSlot);
   try {
     await execute(process.execPath, [layerBench, '--version', regulationVersion, '--configs', config,
@@ -149,9 +149,15 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--version 规则] [--results 目录] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--version 规则] [--results 目录] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--courtyard-core archetto|heyak] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
+  }
+  if (values['courtyard-core'] && !['archetto', 'heyak'].includes(values['courtyard-core'])) {
+    throw new Error('--courtyard-core 必须为 archetto 或 heyak。');
+  }
+  if (values['courtyard-core'] && !['play', 'serve'].includes(command)) {
+    throw new Error('--courtyard-core 只支持 play 和 serve。');
   }
   if (values['fixed-level'] && command !== 'train-builds') throw new Error('--fixed-level 只支持 train-builds。');
   if (command === 'setup') return setup();
@@ -162,10 +168,13 @@ async function main() {
     if (!existsSync(join(host, 'public', 'index.html'))) throw new Error('网页需要完整的模拟器源码或整合包。');
     const port = integer('port', 3000, 1, 65535);
     const profile = getProfile();
+    if (values['courtyard-core'] && !profile.startsWith('dur-nar-courtyard')) {
+      throw new Error('--courtyard-core 需要坚雷四合院策略。');
+    }
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
       SP_BOT_STRATEGY_SEATS: '', SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
       REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile),
-      REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };
+      REGULATION_COURTYARD_CORE: values['courtyard-core'] ?? '', REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };
     return execute(process.execPath, ['server/index.js'], { env });
   }
   const level = integer('level', command === 'train-builds' ? 1 : 5, 1, 20);
@@ -196,13 +205,17 @@ async function main() {
   }
   if (command === 'tune') return tune(options);
   const profile = getProfile();
+  if (values['courtyard-core'] && !profile.startsWith('dur-nar-courtyard')) {
+    throw new Error('--courtyard-core 需要坚雷四合院策略。');
+  }
   const stacking = Boolean(values['stack-policy']);
   const hybrid = Boolean(values['hybrid-policy']);
   const roundThreeSlot = values['round-three-slot'] === undefined ? undefined : integer('round-three-slot', undefined, 0, 15);
   const openingBounty = Boolean(values['opening-bounty']);
+  const crossLabel = values['courtyard-core'] ? `-cross-${values['courtyard-core']}` : '';
   const draftLabel = (openingBounty ? '-opening-bounty' : '') + (roundThreeSlot === undefined ? '' : `-r3-${roundThreeSlot}`);
   await benchmark({ ...options, jobs: values.trace ? 1 : jobs, trace: values.trace, profile, stacking, hybrid, roundThreeSlot, openingBounty,
-    label: `play-${level}-${seed}-${games}-${profile}${stacking ? '-stack-policy' : hybrid ? '-hybrid-policy' : ''}${draftLabel}` });
+    label: `play-${level}-${seed}-${games}-${profile}${stacking ? '-stack-policy' : hybrid ? '-hybrid-policy' : ''}${draftLabel}${crossLabel}` });
 }
 
 main().catch(error => {

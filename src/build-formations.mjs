@@ -12,6 +12,7 @@ const { iron, cloud, gravel } = mechCore;
 const scopeIds = new Set(['chess_item_3_02_e_a', 'chess_item_3_02_e_b']);
 const tileDistance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 const facingOffset = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
+const warfarin = 'chess_char_4_26_a';
 const summerEyja = 'chess_char_5_01_a';
 const enemyDown = 'act1autochess_gar_event_enemykilled_inrange';
 const skillStart = 'act1autochess_gar_event_useskill';
@@ -56,6 +57,18 @@ export function applyFormationGoals(match, player, build) {
   const developing = match.round < data.bossRound;
   const mechDeveloping = build === 'mech' && developing;
   const spec = specialistBuilds[build];
+  const cross = player._regulationCourtyardCenter;
+  player._regulationLineupPool = cross ? pieces => {
+    const taken = new Set();
+    return [...pieces].sort((a, b) => (b.items?.length ?? 0) - (a.items?.length ?? 0)).filter(piece => {
+      const base = data.baseIdOf(piece.id);
+      if (![warfarin, amiya].includes(base)) return true;
+      const grade = base + ':' + data.isGolden(piece.id);
+      if (taken.has(grade)) return false;
+      taken.add(grade);
+      return true;
+    });
+  } : null;
   const coreCards = spec?.core ?? buildCoreCards[build];
   const memberships = piece => pieceBonds(data, piece, match.rules);
   const layerSupport = [amiya, mon3tr, silverash];
@@ -86,6 +99,9 @@ export function applyFormationGoals(match, player, build) {
     if (!developing) return false;
     const base = data.baseIdOf(id);
     const copies = player.allChess().filter(piece => data.baseIdOf(piece.id) === base);
+    if (cross && [warfarin, amiya].includes(base)) {
+      return copies.some(piece => data.isGolden(piece.id)) && !copies.some(piece => !data.isGolden(piece.id));
+    }
     const useful = build === 'mech' ? base === gravel || base === cloud : copies.some(piece =>
       duplicateBonds(base, pieceBonds(data, piece, match.rules)).some(bond => player.bonds[bond]?.active));
     return useful && copies.length < 2;
@@ -97,6 +113,11 @@ export function applyFormationGoals(match, player, build) {
         !player.itemCards().some(item => data.item(item.id)?.giveBondId === 'lethaniaShip') &&
         !player.allChess().some(piece => piece.items?.some(item => data.item(item.id)?.giveBondId === 'lethaniaShip'))) return 7;
     const owned = player.allChess();
+    if (cross && base === cross && !owned.some(piece => data.baseIdOf(piece.id) === base)) return 10;
+    if (cross && [warfarin, amiya].includes(base)) {
+      const copies = owned.filter(piece => data.baseIdOf(piece.id) === base);
+      if (!copies.some(piece => data.isGolden(piece.id)) || player._regulationWantsCopy(id)) return 9;
+    }
     if (build === 'dur-nar-courtyard' && coreCards.includes(base) && !owned.some(piece => data.baseIdOf(piece.id) === base)) {
       return [pepe, 'chess_char_4_23_a', 'chess_char_4_26_a', amiya].includes(base) ? 8 : 4;
     }
@@ -114,8 +135,9 @@ export function applyFormationGoals(match, player, build) {
     return coreCards.includes(base) || coreCards.includes(unit?.charId) ? 2 : 0;
   };
   const layerFirst = chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
+  const previewBonds = cross ? (data.chess(cross)?.bonds ?? []).filter(id => match.bondPlayable(id)) : available;
   player._regulationPreviewLayerValue = layerFirst ?
-    outcome => available.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0) : null;
+    outcome => previewBonds.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0) : null;
   player._regulationLayerBonds = new Set([...available,
     ...(!trio && !mechOpening && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
   const support = supportEnabled && !mechOpening && !spec ? supportGoals(match, player, data, plan, supportBuild, memberships) : null;
@@ -155,7 +177,12 @@ export function applyFormationGoals(match, player, build) {
         duplicateBonds(base, pieceBonds(data, piece, match.rules)).some(id => active[id]?.active))).length : 0;
     const lethiCopies = build === 'shapeshifter' && developing && active.lethaniaShip?.active ? [blackKey, heyak].filter(base =>
       units.filter(piece => data.baseIdOf(piece.id) === base && pieceBonds(data, piece, match.rules).includes('lethaniaShip')).length >= 2).length : 0;
-    const courtyardCore = build === 'dur-nar-courtyard' ? (
+    const crossBonus = cross ? Number(ids.includes(cross)) * 60 + [warfarin, amiya].reduce((sum, base) => {
+      const copies = units.filter(piece => data.baseIdOf(piece.id) === base);
+      const grades = new Set(copies.map(piece => data.isGolden(piece.id)));
+      return sum + grades.size * 28;
+    }, 0) : 0;
+    const courtyardCore = build === 'dur-nar-courtyard' && !cross ? (
       [pepe, 'chess_char_4_23_a', 'chess_char_4_26_a'].filter(id => ids.includes(id)).length * (developing ? 27 : 17) +
       [amiya, mon3tr, silverash].filter(id => ids.includes(id)).length * (developing ? 9 : 5) +
       (developing && active.skillfulShip?.active && ids.includes(amiya) &&
@@ -169,7 +196,7 @@ export function applyFormationGoals(match, player, build) {
     const tempo = transition ? [...new Set(ids)].map(base => transitionValue(base, units))
       .sort((a, b) => b - a).slice(0, 2).reduce((sum, value) => sum + value, 0) * 3 : 0;
     return lineupBonus(build, active, ranged, ids.includes(iron)) +
-      courtyardCore + producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
+      crossBonus + courtyardCore + producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
       (mechDeveloping ? duplicateMechBonus(ids, active) : 0) +
       supportLineupBonus(support, bonds, units, data, supportBuild, memberships);
@@ -303,6 +330,76 @@ function courtyardSeed(baseline, units, score, recipientId) {
     }
   }
   return winner;
+}
+
+const crossSpots = [
+  { base: warfarin, offset: [0, -1], dir: 'RIGHT' },
+  { base: warfarin, offset: [0, 1], dir: 'LEFT' },
+  { base: amiya, offset: [1, 0], dir: 'DOWN' },
+  { base: amiya, offset: [-1, 0], dir: 'UP' },
+];
+
+export function constrainCourtyardPlans(match, player, pieces, plans) {
+  const centerId = player._regulationCourtyardCenter;
+  if (!centerId || !match.wave) return plans;
+  const data = player.gd || match.gd;
+  const center = pieces.find(piece => data.baseIdOf(piece.id) === centerId);
+  if (!center) return plans;
+  const complete = plans.filter(plan => {
+    const tile = plan.get(center.uid);
+    if (!tile) return false;
+    const [row, col] = parseKey(tile);
+    const supports = crossSpots.map(({ base, offset: [dr, dc], dir }) =>
+      pieces.find(piece => data.baseIdOf(piece.id) === base &&
+        plan.get(piece.uid) === tileKey(row + dr, col + dc) && plan.dirOf(piece.uid) === dir));
+    return supports.every(Boolean) &&
+      data.isGolden(supports[0].id) !== data.isGolden(supports[1].id) &&
+      data.isGolden(supports[2].id) !== data.isGolden(supports[3].id);
+  });
+  return complete.length ? complete : plans;
+}
+
+function crossPlans(baseline, units, centerId, score) {
+  const center = units.find(unit => unit.base === centerId);
+  if (!center) return [];
+  const groups = [warfarin, amiya].map(base => {
+    const matches = units.filter(unit => unit.base === base);
+    return [matches.find(unit => !unit.elite), matches.find(unit => unit.elite)];
+  });
+  if (!groups.flat().every(Boolean)) return [];
+  const quartet = new Set([center.uid, ...groups.flat().map(unit => unit.uid)]);
+  const others = units.filter(unit => !quartet.has(unit.uid));
+  const movable = new Set(units.map(unit => unit.uid));
+  const fixed = new Set([...baseline].filter(([uid]) => !movable.has(uid)).map(([, tile]) => tile));
+  const variants = [];
+  for (const middle of center.tiles) {
+    if (fixed.has(middle)) continue;
+    const [row, col] = parseKey(middle);
+    const spots = crossSpots.map(({ offset: [dr, dc] }) => tileKey(row + dr, col + dc));
+    if (spots.some(tile => fixed.has(tile))) continue;
+    for (const flipWarfarin of [0, 1]) for (const flipAmiya of [0, 1]) {
+      const pairings = [groups[0][flipWarfarin], groups[0][1 - flipWarfarin],
+        groups[1][flipAmiya], groups[1][1 - flipAmiya]];
+      if (pairings.some((unit, index) => !unit.tiles.includes(spots[index]))) continue;
+      const plan = clonePlan(baseline);
+      plan.set(center.uid, middle);
+      pairings.forEach((unit, index) => {
+        plan.set(unit.uid, spots[index]);
+        plan.dirs.set(unit.uid, crossSpots[index].dir);
+      });
+      const occupied = new Set([...fixed, middle, ...spots]);
+      const displaced = others.filter(unit => occupied.has(plan.get(unit.uid)));
+      for (const unit of others) if (!displaced.includes(unit)) occupied.add(plan.get(unit.uid));
+      for (const unit of displaced) {
+        const tile = unit.tiles.find(key => !occupied.has(key));
+        if (!tile) { plan.delete(unit.uid); continue; }
+        plan.set(unit.uid, tile);
+        occupied.add(tile);
+      }
+      if (plan.size === baseline.size) variants.push({ plan, score: score(plan) });
+    }
+  }
+  return variants.sort((a, b) => b.score - a.score).slice(0, 4).map(row => row.plan);
 }
 
 function placementScore(units, plan, paths, leader, body, mode, bonds, pressure, normal, build) {
@@ -448,11 +545,13 @@ export function* formationCandidates(match, player, chosen, baseline) {
     return { uid: piece.uid, rec, cls, tiles, ranges, base, bonds: memberships,
       traits, layerBonds: player._regulationLayerBonds, air: !!rec.canHitFly,
       cadence: shortSkill(data, player, piece.id),
+      elite: data.isGolden(piece.id),
       capacity: Math.max(0, ...allTraits.filter(trait => trait.bonds.some(id => bonds[id]?.active)).map(trait => trait.limit)),
       scopes: (piece.items ?? []).filter(item => scopeIds.has(item.id)).length, ranged: basePositionClass(rec) === 'ranged',
       ground: basePositionClass(rec) === 'melee' };
   });
   const variants = [];
+  const cross = player._regulationCourtyardCenter;
   const weight = id => player._regulationLayerBonds?.has(id) ? 1 : 0;
   const normal = !!match.wave;
   const modes = normal ? (supportEnabled ? ['traits', 'wave', 'spread'] : ['traits', 'spread']) : ['leader', 'backline', 'spread'];
@@ -460,6 +559,11 @@ export function* formationCandidates(match, player, chosen, baseline) {
   if (normal && player._regulationBuild === 'mech' && bonds.indomShip?.active &&
       units.filter(unit => unit.base === gravel).length >= 2) modes.unshift('feed');
   if (!normal && units.some(unit => unit.base === iron && unit.scopes)) modes.unshift('scope');
+  if (normal && cross) {
+    const fitted = crossPlans(baseline, units, cross, plan =>
+      placementScore(units, plan, paths, leader, model.lead, 'wave', bonds, pressure, normal, player._regulationBuild));
+    if (fitted.length) return fitted;
+  }
   for (const mode of modes) {
     const traitsMode = mode === 'traits' || mode === 'stack';
     const score = plan => placementScore(units, plan, paths, leader, model.lead, mode, bonds, pressure, normal, player._regulationBuild) +

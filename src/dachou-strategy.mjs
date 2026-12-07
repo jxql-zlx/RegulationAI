@@ -1,5 +1,5 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, equipItems } from './bot.js';
-import { applyFormationGoals, formationCandidates } from './build-formations.mjs';
+import { applyFormationGoals, constrainCourtyardPlans, formationCandidates } from './build-formations.mjs';
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
 import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 import { commandView } from './bandCommands.js';
@@ -91,13 +91,20 @@ function updateSpecialist(match, player, route) {
   const data = player.gd || match.gd;
   const tempo = buildRoutes[route].endsWith('-accelerated') ? -1 : buildRoutes[route].endsWith('-reserve') ? 1 : 0;
   const level = 1 + spec.schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
-  const priorities = Object.keys(spec.bonds).filter(id => match.bondPlayable(id));
+  const cross = build === 'dur-nar-courtyard' && match.wave &&
+    ({ archetto, heyak })[process.env.REGULATION_COURTYARD_CORE];
+  player._regulationCourtyardCenter = cross || null;
+  const priorities = [...new Set([...(cross ? data.chess(cross)?.bonds ?? [] : []), ...Object.keys(spec.bonds)])]
+    .filter(id => match.bondPlayable(id));
+  const supports = ['chess_char_4_26_a', amiya];
+  const core = cross ? [cross, ...supports, ...spec.core.filter(id => id !== 'chess_char_4_23_a')] : spec.core;
   const items = Object.values(data.raw.items).filter(item =>
     spec.itemBonds?.includes(item.giveBondId) && match.bondPlayable(item.giveBondId))
     .map(item => item.id);
   player._botSelf = { round: match.round, plan: {
     bonds: priorities.map((id, index) => ({ id, priority: 5 - index })),
-    buy: [...spec.core, ...spec.early],
+    buy: [...new Set([...core, ...spec.early])],
+    ...(cross ? { keep: [cross, ...supports] } : {}),
     economy: { level, maxRefreshes: tempo === 1 ? 8 : 6 },
     items: { buy: items },
   } };
@@ -301,7 +308,8 @@ function markCourtyardCarry(match, player) {
   const view = commandView(player);
   if (!view?.usable) return;
   const data = player.gd || match.gd;
-  const priorities = ['chess_char_4_23_a', pepe, cloud];
+  const center = player._regulationCourtyardCenter;
+  const priorities = center ? [center] : ['chess_char_4_23_a', pepe, cloud];
   const onBoard = new Set([...player.board.values()].map(piece => piece.uid));
   const targets = view.targets.filter(target => onBoard.has(target.uid));
   const base = target => data.baseIdOf(player.find(target.uid)?.piece.id);
@@ -319,7 +327,9 @@ const prep = createBotPrepSteps({
   ready: readyWithGravelInFront,
   arrangeSteps: (match, player, options) => arrangeSteps(match, player,
     { ...options, candidatePlans: adaptiveCandidatePlansSteps, finalCandidates: revised ? formationCandidates : null,
-      constrainPlans: constrainGravelPlans, adaptive: match.botRehearsal > 1 }),
+      constrainPlans: (m, ps, pieces, plans) =>
+        ps._regulationCourtyardCenter ? constrainCourtyardPlans(m, ps, pieces, plans) : constrainGravelPlans(m, ps, pieces, plans),
+      adaptive: match.botRehearsal > 1 }),
 });
 
 export function* startDachou(match, player, options, route) {

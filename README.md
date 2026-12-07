@@ -25,6 +25,13 @@ node cli.mjs serve --host "D:\Games\Stronghold-Protocol" --port 3000
 | 坚守维多利亚 `stalwart-victoria` | 优先洛洛策略，涤火杰西卡带坚守，补维娜、白铁等同盟干员，并搜索维式重锤和坚守盾牌。 | `140012` |
 | 突袭卡西米尔 `raid-kazimierz` | 优先玛恩纳策略，野鬃和砾过渡，瑕光开突袭，逐步凑六卡西米尔。领袖局保留远牙补覆盖。 | `140012` |
 
+坚雷可用 `--courtyard-core archetto` 试空弦的精准、远见，或用 `--courtyard-core heyak` 试霍尔海雅的精准、奥术。道中教官指令指向所选中心。左右两格安排一精锐一普通华法琳，上下两格安排一精锐一普通医疗阿米娅，四人面向中心。编队保留不同品阶的同名牌，缺牌或地形不允许时按已有阵容过渡。可叠的盟约依本局实际激活状态决定。
+
+```powershell
+node cli.mjs play --profile dur-nar-courtyard --courtyard-core archetto --level 15 --hybrid-policy --trace
+node cli.mjs play --profile dur-nar-courtyard --courtyard-core heyak --level 15 --hybrid-policy --trace
+```
+
 攻略及数据来源：[坚雷指令](https://prts.wiki/w/卫戍协议·规程/PRTS盟约记录/策略报告) · [四合院实战讨论](https://www.sina.cn/news/detail/5372854725513543.html) · [坚守维多利亚攻略](https://www.bilibili.com/video/BV1FHWX6GEh2/) · [突袭卡西米尔攻略](https://www.bilibili.com/video/BV1HpWR6JE7g/) · [卡西米尔运营](https://takina.moe/blog/stronghold-protocol/casimir)
 
 `--trace` 记录采购、出售、刷新、升级、配装、站位和激活的盟约。`roundLayers` 保存实战永久新增、临时层和存量。固定规则、策略、权重和种子时可比较同一开局。每批最多四局并行。(正式独立评估预留种子为 200000–200019。)

@@ -95,6 +95,8 @@ export function registerFormation(source) {
   ];
   const previousPlans = [...proposals, rehearsal].join(newline);
   const patches = [
+    [/  const all = ps\.allChess\(\);(?=\r?\n  const cap = Math\.min\(ps\.deployCap, all\.length\);)/,
+      '  const all = ps._regulationLineupPool?.(ps.allChess()) ?? ps.allChess();'],
     ['const main = planMain(m, ps) ?? bandMain(m, ps);',
       'const main = ps._regulationFocus ?? planMain(m, ps) ?? bandMain(m, ps);'],
     [/  let v = 0;(?=\r?\n  for \(const p of set\) v \+= unitBase\(m, p, ctx\);)/,
