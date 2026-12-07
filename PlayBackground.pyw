@@ -10,7 +10,7 @@ import tempfile
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
-ALLOWED_COMMANDS = {"play", "train-builds"}
+ALLOWED_COMMANDS = {"play", "train-builds", "serve"}
 
 
 def main():
@@ -38,7 +38,7 @@ def main():
         if args[0].startswith("-"):
             args = ["play", *args]
         if args[0] not in ALLOWED_COMMANDS:
-            log.write(b"This launcher supports play and train-builds.\n")
+            log.write(b"This launcher supports play, train-builds and serve.\n")
             return 2
 
         command = [str(Path(node).resolve()), str(PROJECT_DIR / "cli.mjs"), *args]

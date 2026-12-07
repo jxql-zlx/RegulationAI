@@ -1,0 +1,4 @@
+optuna==5.1.0
+sb3-contrib==2.9.2
+pettingzoo==1.28.0
+ray[rllib]==2.61.0

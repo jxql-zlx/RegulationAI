@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const revision = 'v0.4.0';
+const revision = 'v0.4.2';
 const packageVersion = revision.slice(1);
 export const upstream = `https://codeload.github.com/sganggs/Stronghold-Protocol/zip/refs/tags/${revision}`;
 export const upstreamFolder = `Stronghold-Protocol-${packageVersion}`;
-export const regulationVersion = 'act3autochess@V3_1';
+export const regulationVersion = 'act3autochess@V3_1_1';
+const oldRules = 'act3autochess@V3_1';
 const importLine = "import { REGULATION_LOCAL_AI } from './regulation-local.mjs';";
 const registryTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT]);';
 const installedTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI]);';
@@ -13,31 +14,36 @@ const originalTrace = "'./ai/layer-trace.mjs'";
 const installedTrace = "'./ai/regulation-layer-trace.mjs'";
 export const layerBench = 'tools/regulation-botbench.mjs';
 
-export function verifyHost(host) {
+export function verifyHost(host, requested) {
   const manifest = join(host, 'package.json');
   if (!existsSync(manifest)) throw new Error(`找不到模拟器源码 ${host}。请先执行 node cli.mjs setup。`);
   const { name, version } = JSON.parse(readFileSync(manifest, 'utf8'));
-  if (name !== 'stronghold-protocol-alliance' || version !== packageVersion) {
+  if (name !== 'stronghold-protocol-alliance' || ![packageVersion, '0.4.0'].includes(version)) {
     throw new Error(`需要 Stronghold-Protocol ${revision}，实际检测到 ${name} ${version}。`);
   }
-  const dataFile = join(host, 'data', 'versions', 'act3autochess-v3_1', 'config.json');
+  const rules = requested ?? (version === '0.4.0' ? oldRules : regulationVersion);
+  if (![oldRules, regulationVersion].includes(rules)) throw new Error(`不支持的规程版本 ${rules}。`);
+  const folder = rules === oldRules ? 'act3autochess-v3_1' : 'act3autochess-v3_1_1';
+  const dataFile = join(host, 'data', 'versions', folder, 'config.json');
+  if (!existsSync(dataFile)) throw new Error(`模拟器缺少 ${rules} 数据。`);
   const config = JSON.parse(readFileSync(dataFile, 'utf8'));
-  if (config.version?.id !== regulationVersion || !config.modes?.mode_single_20) {
+  if (config.version?.id !== rules || !config.modes?.mode_single_20) {
     throw new Error('模拟器缺少规程·序列Ⅰ或规程 20 数据。');
   }
+  return rules;
 }
 
 export function registerStrategy(source) {
   if (source.includes(importLine) && source.includes(installedTail)) return source;
   if (source.includes(importLine) || source.includes(installedTail) || source.split(registryTail).length !== 2) {
-    throw new Error('策略注册文件与 v0.4.0 不匹配。请使用原始版本源码。');
+    throw new Error('策略注册文件与受支持的上游版本不匹配。请使用原始版本源码。');
   }
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
   return importLine + newline + source.replace(registryTail, installedTail);
 }
 
-export function installStrategy(host) {
-  verifyHost(host);
+export function installStrategy(host, rules) {
+  verifyHost(host, rules);
   const match = join(host, 'server', 'match');
   const registry = join(match, 'botStrategies.js');
   const original = readFileSync(registry, 'utf8');
@@ -51,18 +57,20 @@ export function installStrategy(host) {
   const bot = join(match, 'bot.js');
   installFile(bot, Buffer.from(registerFormation(readFileSync(bot, 'utf8'))));
   const scout = join(host, 'tools', 'ai', 'mech-scout.mjs');
-  installFile(scout, readFileSync(new URL('./mech-scout.mjs', import.meta.url)));
+  if (existsSync(join(host, 'tools', 'ai'))) {
+    installFile(scout, readFileSync(new URL('./mech-scout.mjs', import.meta.url)));
+  }
   const choices = join(match, 'choices.js');
   const draft = readFileSync(choices, 'utf8');
   const draftAnchor = '\nfunction bountyDraftCards(';
   const draftExport = '\nexport function bountyDraftCards(';
-  if (!draft.includes(draftExport) && draft.split(draftAnchor).length !== 2) throw new Error('模拟器悬赏接口与 v0.4.0 不匹配。');
+  if (!draft.includes(draftExport) && draft.split(draftAnchor).length !== 2) throw new Error('模拟器悬赏接口与受支持的上游版本不匹配。');
   installFile(choices, Buffer.from(draft.replace(draftAnchor, draftExport)));
   const advisor = join(match, 'aiPlan.js');
   const anchor = '  if (!gd.chess(id) || gd.isGolden(id) || ownsElite(m, ps, id)) return false;';
   const copy = '  if (!gd.chess(id) || gd.isGolden(id) || (ownsElite(m, ps, id) && !ps._regulationWantsCopy?.(id))) return false;';
   const advice = readFileSync(advisor, 'utf8');
-  if (!advice.includes(copy) && advice.split(anchor).length !== 2) throw new Error('模拟器抓同名牌接口与 v0.4.0 不匹配。');
+  if (!advice.includes(copy) && advice.split(anchor).length !== 2) throw new Error('模拟器抓同名牌接口与受支持的上游版本不匹配。');
   installFile(advisor, Buffer.from(advice.replace(anchor, copy)));
   const rehearsal = join(host, 'server', 'sim', 'rehearsal.js');
   installFile(rehearsal, Buffer.from(registerStackRehearsal(readFileSync(rehearsal, 'utf8'))));
@@ -70,7 +78,7 @@ export function installStrategy(host) {
   const limit = 'return Math.min(this._regulationDeployCap ?? Infinity, Math.max(1, this.gd.deployCap + this.deployCapBonus, this.deployCapMin));';
   const originalCap = 'return Math.max(1, this.gd.deployCap + this.deployCapBonus, this.deployCapMin);';
   const caps = readFileSync(basics, 'utf8');
-  if (!caps.includes(limit) && caps.split(originalCap).length !== 2) throw new Error('模拟器人数上限接口与 v0.4.0 不匹配。');
+  if (!caps.includes(limit) && caps.split(originalCap).length !== 2) throw new Error('模拟器人数上限接口与受支持的上游版本不匹配。');
   installFile(basics, Buffer.from(caps.replace(originalCap, limit)));
   if (registered !== original) writeAtomically(registry, registered);
 }
@@ -153,7 +161,7 @@ export function registerFormation(source) {
   ];
   for (const [anchor, replacement] of patches) {
     if (source.includes(replacement)) continue;
-    if (source.split(anchor).length !== 2) throw new Error('模拟器站位接口与 v0.4.0 不匹配。');
+    if (source.split(anchor).length !== 2) throw new Error('模拟器站位接口与受支持的上游版本不匹配。');
     source = source.replace(anchor, replacement);
   }
   return source;
@@ -175,7 +183,7 @@ export function registerStackRehearsal(source) {
   ];
   for (const [anchor, replacement] of patches) {
     if (source.includes(replacement)) continue;
-    if (source.split(anchor).length !== 2) throw new Error('模拟器预演评分接口与 v0.4.0 不匹配。');
+    if (source.split(anchor).length !== 2) throw new Error('模拟器预演评分接口与受支持的上游版本不匹配。');
     source = source.replace(anchor, replacement);
   }
   return source;
@@ -202,7 +210,7 @@ export function registerScopeTrace(source) {
     '      }',
   ].join(source.includes('\r\n') ? '\r\n' : '\n');
   if (source.includes(replacement)) return source;
-  if (source.split(anchor).length !== 2) throw new Error('模拟器狙击镜接口与 v0.4.0 不匹配。');
+  if (source.split(anchor).length !== 2) throw new Error('模拟器狙击镜接口与受支持的上游版本不匹配。');
   return source.replace(anchor, replacement);
 }
 function installFile(path, content) {
@@ -218,7 +226,7 @@ function installFile(path, content) {
 export function registerLayerTrace(source) {
   if (source.includes(installedTrace) && !source.includes(originalTrace)) return source;
   if (source.split(originalTrace).length !== 2 || source.includes(installedTrace)) {
-    throw new Error('模拟器基准工具的叠层接口与 v0.4.0 不匹配。');
+    throw new Error('模拟器基准工具的叠层接口与受支持的上游版本不匹配。');
   }
   return source.replace(originalTrace, installedTrace);
 }

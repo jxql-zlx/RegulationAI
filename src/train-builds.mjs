@@ -68,7 +68,7 @@ function formationReward(result, bonds) {
 }
 
 export async function trainBuilds({ level, seed, games, limit, results, run, resume, fromSeed, fromBuilds, fromDachouBuilds,
-  stallMode = 'best-clear', includeStacks = false, onlyBuild, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null, jobs = 2 }) {
+  stallMode = 'best-clear', includeStacks = false, onlyBuild, excludeMech = false, screenMechSeed, mechMinimumLevel = 1, fixedLevel = null, jobs = 2 }) {
   if ([fromBuilds, fromDachouBuilds].includes(seed) || (fromSeed !== undefined && (fromBuilds ?? fromDachouBuilds) !== undefined)) {
     throw new Error('续训需使用新种子，并且只指定一个来源。');
   }
@@ -138,7 +138,8 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     console.log(JSON.stringify({ profile, event: 'start', matches: history.length, ...state }));
     for (let i = 0; state.status === 'running' && (games == null || i < games); i++) {
       const attempt = history.filter(x => !x.inherited).length;
-      const startSeed = filtered ? seedCursor : seed + attempt;
+      let startSeed = filtered ? seedCursor : seed + attempt;
+      if (excludeMech && seed < 200000 && startSeed >= 200000) startSeed += 20;
       const admitted = filtered ? nextMechOpening(screenMechSeed, state.level, startSeed) : null;
       const matchSeed = admitted?.seed ?? startSeed;
       const label = `builds-${seed}-${profile}-${matchSeed}`;
@@ -192,7 +193,9 @@ export async function trainBuilds({ level, seed, games, limit, results, run, res
     return { profile, ...state, matches: history.length };
   }
   const lanes = includeStacks ? { ...buildLanes, ...stackLanes } : buildLanes;
-  const selected = Object.entries(lanes).filter(([profile]) => !onlyBuild || normalLane(profile) === onlyBuild + '-lane');
+  const selected = Object.entries(lanes).filter(([profile]) =>
+    (!excludeMech || normalLane(profile) !== 'dachou-lane') &&
+    (!onlyBuild || normalLane(profile) === onlyBuild + '-lane'));
   if (!selected.length) throw new Error(`没有与 ${onlyBuild} 对应的训练打法。`);
   const all = [];
   for (let start = 0; start < selected.length; start += jobs) {

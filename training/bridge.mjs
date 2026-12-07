@@ -1,0 +1,173 @@
+import { createInterface } from 'node:readline';
+import { resolve, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
+import { profiles } from '../src/regulation-policy.mjs';
+import { archivedProfile, dachouProfiles, needsModel } from '../src/dachou-model.mjs';
+
+const host = resolve(process.argv[2] || fileURLToPath(new URL(`../runtime/${upstreamFolder}/`, import.meta.url)));
+const rules = verifyHost(host, process.argv[3] || undefined);
+installStrategy(host, rules);
+const fromHost = name => pathToFileURL(join(host, name)).href;
+const { Match } = await import(fromHost('server/match/Match.js'));
+const { VirtualScheduler } = await import(fromHost('server/match/scheduler.js'));
+const { getVersionData } = await import(fromHost('server/data.js'));
+const { officialModeId } = await import(fromHost('shared/versions.js'));
+
+const actionCount = 96;
+const featureCount = 12;
+const decisionsPerSeat = 8;
+const validProfiles = new Set([...Object.keys(profiles), ...dachouProfiles.filter(p => !archivedProfile(p))]);
+const quiet = { info() {}, debug() {}, warn() {}, error() {} };
+const data = getVersionData(rules, { log: quiet });
+if (!data) throw new Error(`无法加载 ${rules}`);
+const small = n => Math.max(0, Math.min(1, n));
+const code = id => {
+  let hash = 0;
+  for (const c of String(id ?? '')) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) >>> 0;
+  return hash / 0xffffffff;
+};
+
+async function strategy({ profile, model, reserve }) {
+  if (!validProfiles.has(profile)) throw new Error(`无效的训练策略 ${profile}`);
+  if (needsModel(profile) && !model) throw new Error(`${profile} 需要模型文件`);
+  const url = new URL(fromHost('server/match/regulation-local.mjs'));
+  url.searchParams.set('profile', profile);
+  if (model) url.searchParams.set('model', resolve(model));
+  if (reserve != null) url.searchParams.set('reserve', String(reserve));
+  return (await import(url)).REGULATION_LOCAL_AI;
+}
+
+class Episode {
+  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true }) {
+    if (!Number.isSafeInteger(seed) || seed <= 0 || seed > 0x7fffffff || (seed >= 200000 && seed <= 200019)) {
+      throw new Error('无效种子，200000–200019 保留给最终独立评估');
+    }
+    if (![1, 3].includes(seats?.length)) throw new Error('目前支持单席和三席');
+    const mode = seats.length === 1 ? 'solo' : 'coop';
+    const modeId = officialModeId(data.config, mode, mode === 'solo' ? `mode_single_${level}` : difficulty);
+    if (!modeId) throw new Error('该版本没有请求的难度');
+    const bots = await Promise.all(seats.map(strategy));
+    return new Episode(seed, mode, modeId, bots, controlled);
+  }
+
+  constructor(seed, mode, modeId, bots, controlled) {
+    this.waiting = new Map();
+    this.summary = null;
+    this.scheduler = new VirtualScheduler();
+    const players = bots.map((_, i) => ({ seat: i, playerId: `seat_${i}`, name: `AI ${i + 1}`, isBot: true, connected: true }));
+    const log = { ...quiet, error: (...args) => this.errors.push(args.map(String).join(' ')) };
+    this.errors = [];
+    this.match = new Match({
+      roomCode: 'LOCAL-RL', mode, modeId, difficulty: data.config.modes[modeId].difficulty, seats: players, seed, data, log,
+      scheduler: this.scheduler, botStrategySeats: Object.fromEntries(bots.entries()),
+      send: () => true, broadcast: () => {}, onEnd: summary => { this.summary = summary; },
+    });
+    this.schedule = this.match.scheduleBotPrep.bind(this.match);
+    if (controlled) {
+      this.match.scheduleBotPrep = (player, offset) => {
+        this.waiting.set(player.seat, { player, offset, remaining: decisionsPerSeat });
+      };
+    }
+    this.match.start();
+  }
+
+  advance() {
+    for (let i = 0; i < 5_000_000; i++) {
+      if (this.errors.length || this.match.errorCount) throw new Error(this.errors[0] ?? '模拟器内部错误');
+      if (this.summary) {
+        const { victory, roundsPassed, reason } = this.summary;
+        this.match.dispose();
+        return { done: true, victory, roundsPassed, reason };
+      }
+      if (this.waiting.size) return this.view();
+      if (!this.scheduler.runNext()) break;
+    }
+    throw new Error('模拟器未到达下个决策点');
+  }
+
+  actions(player, remaining) {
+    const actions = [{ type: 0 }, { type: 1, run: () => player.freeze() }];
+    const refresh = player.shop.freeRefreshes > 0 ? 0 : player.gd.refreshPrice;
+    const upgrade = Math.max(0, player.shop.upgradePrice);
+    if (refresh <= player.funds) actions.push({ type: 2, price: refresh, run: () => player.refresh() });
+    if (upgrade <= player.funds && player.shop.level < player.gd.maxShopLevel) {
+      actions.push({ type: 3, price: upgrade, run: () => player.levelUp() });
+    }
+    const canAcquire = slot => {
+      if (!slot || slot.sold || player.handSlot(slot.kind) < 0) return false;
+      if (slot.kind === 'item') return Boolean(player.gd.item(slot.id));
+      const rec = slot.kind === 'chess' ? player.gd.chess(slot.id) : null;
+      return Boolean(rec && (!rec.isDiy || rec.diyFor) && !this.match.chessExcluded(rec));
+    };
+    player.shop.slots.forEach((slot, index) => {
+      if (!canAcquire(slot)) return;
+      const price = player.priceOf(slot);
+      if (price <= player.funds) actions.push({ type: 4, id: slot.id, price, index, run: () => player.buy(index) });
+    });
+    player.offers[0]?.slots.forEach((slot, index) => {
+      if (!canAcquire(slot)) return;
+      const price = Number.isFinite(slot.price) ? Math.max(0, Math.trunc(slot.price)) : 0;
+      if (price <= player.funds) actions.push({ type: 5, id: slot.id, price, index, run: () => player.pickReward(index) });
+    });
+    player.allChess().forEach((piece, index) => {
+      actions.push({ type: 6, id: piece.id, price: player.sellPriceOf(piece), index, run: () => player.sell(piece.uid) });
+    });
+    if (actions.length > actionCount) throw new Error('模拟器动作数量超过训练空间');
+    const features = [
+      small(this.match.round / 20), small(player.lp / 100), small(player.funds / 40), small(player.shop.level / 6),
+      +player.shop.frozen, small(player.shop.freeRefreshes / 8), small(player.allChess().length / 32),
+      small(player.board.size / 16), small(player.offers.length / 10), small(this.match.alivePlayers().length / 3),
+      remaining / decisionsPerSeat, code(player.bandId),
+    ];
+    if (features.length !== featureCount) throw new Error('训练观测尺寸不匹配');
+    return { actions, features };
+  }
+
+  view() {
+    const [seat, entry] = this.waiting.entries().next().value;
+    const { actions, features } = this.actions(entry.player, entry.remaining);
+    this.available = actions;
+    const observation = [...features];
+    const mask = [];
+    for (let i = 0; i < actionCount; i++) {
+      const a = actions[i];
+      observation.push(a ? (a.type + 1) / 7 : 0, code(a?.id), small((a?.price ?? 0) / 20), small((a?.index ?? 0) / 32));
+      mask.push(a ? 1 : 0);
+    }
+    return { done: false, seat, observation, mask };
+  }
+
+  step(index) {
+    const action = this.available?.[index];
+    if (!Number.isInteger(index) || !action) throw new Error('动作不在当前合法动作列表内');
+    const [seat, entry] = this.waiting.entries().next().value;
+    if (action.run && !action.run()?.ok) throw new Error(`模拟器拒绝候选动作 ${action.type}`);
+    if (!action.run || --entry.remaining === 0) {
+      this.waiting.delete(seat);
+      this.schedule(entry.player, entry.offset);
+    }
+    this.available = null;
+    return this.advance();
+  }
+}
+
+let episode;
+for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+  try {
+    const request = JSON.parse(line);
+    if (request.op === 'reset') {
+      episode?.match.dispose();
+      episode = await Episode.create(request);
+    } else if (request.op !== 'step' || !episode) {
+      throw new Error('请先开始对局');
+    }
+    const state = request.op === 'reset' ? episode.advance() : episode.step(request.index);
+    process.stdout.write(JSON.stringify(state) + '\n');
+  } catch (error) {
+    episode?.match.dispose();
+    episode = null;
+    process.stdout.write(JSON.stringify({ error: error.message }) + '\n');
+  }
+}
+episode?.match.dispose();

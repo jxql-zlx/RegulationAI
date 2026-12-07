@@ -18,6 +18,7 @@ export const stackLanes = Object.freeze(Object.fromEntries(Object.entries(buildL
 export const normalLane = profile => profile.replace(/-stack$/, '-lane');
 export const needsModel = profile => profile === 'dachou-model' || Object.hasOwn(buildLanes, profile) || Object.hasOwn(stackLanes, profile);
 export const dachouProfiles = Object.freeze([...buildRoutes, 'dachou-model', ...Object.keys(buildLanes), ...Object.keys(stackLanes)]);
+export const archivedProfile = profile => profile.startsWith('dachou-');
 export const parameterCount = hiddenCount * (inputCount + 1) + routes.length * (hiddenCount + 1);
 
 export function routeMask(disabled = []) {

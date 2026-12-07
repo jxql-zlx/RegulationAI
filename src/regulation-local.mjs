@@ -29,14 +29,22 @@ function setTrioRoster(match, player, build) {
   if (slot) player.setDiy({ ...player.diy, [slot]: { charId: wisadel, skillIndex: 1 } }, { allowBot: true });
 }
 
-const regulation = 'act3autochess@V3_1';
-const profileName = process.env.REGULATION_AI_PROFILE || 'draft';
+const supportedRules = new Set(['act3autochess@V3_1', 'act3autochess@V3_1_1']);
+const archivedMech = process.env.REGULATION_ARCHIVED_MECH === '1';
+const settings = new URL(import.meta.url).searchParams;
+
+const profileName = (settings.get('profile') ?? process.env.REGULATION_AI_PROFILE) || 'draft';
 const dachou = dachouProfiles.includes(profileName);
 if (!dachou && !Object.hasOwn(profiles, profileName)) throw new Error(`Unknown REGULATION_AI_PROFILE: ${profileName}`);
-const profile = dachou ? profiles.guide : profiles[profileName];
+const preset = dachou ? profiles.guide : profiles[profileName];
+const tuning = settings.get('reserve') ?? process.env.REGULATION_SHOP_RESERVE;
+const profile = preset.shopping && tuning != null && tuning !== '' ? { ...preset, reserve: Number(tuning) } : preset;
+if (preset.shopping && (!Number.isInteger(profile.reserve) || profile.reserve < 0 || profile.reserve > 6)) {
+  throw new Error('Invalid Regulation shop reserve');
+}
 const stackLane = stackLanes[profileName];
 const lane = buildLanes[profileName] ?? stackLane;
-const saved = needsModel(profileName) ? JSON.parse(readFileSync(process.env.REGULATION_DACHOU_MODEL, 'utf8')) : null;
+const saved = needsModel(profileName) ? JSON.parse(readFileSync(settings.get('model') ?? process.env.REGULATION_DACHOU_MODEL, 'utf8')) : null;
 const model = lane ? saved?.model : saved;
 if (needsModel(profileName) && (!validModel(model, lane?.length) || (lane && saved.profile !== profileName))) {
   throw new Error('Invalid Regulation model checkpoint');
@@ -106,13 +114,13 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
   base,
   pickBand(match, player) {
     const data = player.gd || match.gd;
-    if (data.config.version?.id !== regulation) return botPickBand(match, player);
+    if (!supportedRules.has(data.config.version?.id)) return botPickBand(match, player);
     if (dachou) {
       player._regulationStack = process.env.REGULATION_STACK_POLICY || (stackLane ? 'layers' : '');
       const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
       const disabled = [...(match.disabledBonds || [])].sort();
       const input = openingFeatures(level, match.stageId, match.bossId, disabled);
-      const mech = mechOpening(match, disabled);
+      const mech = archivedMech ? mechOpening(match, disabled) : { eligible: false };
       const mask = routeMask(disabled);
       if (!mech.eligible) mask.fill(false, 0, 3);
       const picked = lane ? lane[chooseRoute(model, input)] :
@@ -137,8 +145,8 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       return band;
     }
     const { forced, pairs } = botBandWeights(match, player);
-    if (forced) return botPickBand(match, player);
-    const mech = mechOpening(match);
+    if (forced && (forced !== mechBand || archivedMech)) return botPickBand(match, player);
+    const mech = archivedMech ? mechOpening(match) : { eligible: false };
     const eligible = pairs.filter(([id]) => !match.bandTaken(id, player.playerId) && (id !== mechBand || mech.eligible));
     return weightedBand(eligible, id => data.bandBondIds(id), profile, () => match.rngBots()) ??
       (mech.eligible ? botPickBand(match, player) : pickOtherBand(match, player));
@@ -162,7 +170,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
     openingBountyProbe(match, player);
     openRoundTrace(match, player);
     if (usesDachou(player)) return yield* startDachou(match, player, options, routeByPlayer.get(player));
-    if ((player.gd || match.gd).config.version?.id !== regulation || !usesCustomShopping(match)) {
+    if (!supportedRules.has((player.gd || match.gd).config.version?.id) || !usesCustomShopping(match)) {
       return yield* base.prepBegin(match, player, options);
     }
     if (!player.alive || player.ready) return null;
@@ -171,7 +179,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
     return yield* prep.prepBegin(match, player, options);
   },
   *prepEnd(match, player, job) {
-    const active = (player.gd || match.gd).config.version?.id === regulation && usesCustomShopping(match) ? prep : base;
+    const active = supportedRules.has((player.gd || match.gd).config.version?.id) && usesCustomShopping(match) ? prep : base;
     try {
       if (usesDachou(player)) return yield* endDachou(match, player, job);
       return yield* active.prepEnd(match, player, job);

@@ -2,30 +2,28 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chooseProfile, summarize } from './src/evaluate.mjs';
-import { installLayerTrace, installStrategy, layerBench, regulationVersion, upstream, upstreamFolder, writeAtomically } from './src/install.mjs';
+import { installLayerTrace, installStrategy, layerBench, upstream, upstreamFolder, verifyHost, writeAtomically } from './src/install.mjs';
 import { summarizeRoundLayers } from './src/round-layers.mjs';
 import { profiles } from './src/regulation-policy.mjs';
-import { dachouProfiles, needsModel } from './src/dachou-model.mjs';
-import { trainDachou } from './src/train-dachou.mjs';
+import { archivedProfile, dachouProfiles, needsModel } from './src/dachou-model.mjs';
 import { trainBuilds } from './src/train-builds.mjs';
 
 const project = fileURLToPath(new URL('.', import.meta.url));
 const runtime = join(project, 'runtime');
 const storedSelection = join(project, 'selected-profile.json');
-const resultFolder = join(project, 'results');
 const bot = 'regulation-local';
-const commands = ['setup', 'play', 'tune', 'train-dachou', 'train-builds', 'serve'];
-const profileNames = [...Object.keys(profiles), ...dachouProfiles];
+const commands = ['setup', 'play', 'tune', 'train-builds', 'serve'];
+const profileNames = [...Object.keys(profiles), ...dachouProfiles.filter(name => !archivedProfile(name))];
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    host: { type: 'string' }, level: { type: 'string' }, seed: { type: 'string' }, games: { type: 'string' },
+    host: { type: 'string' }, version: { type: 'string' }, results: { type: 'string' }, level: { type: 'string' }, seed: { type: 'string' }, games: { type: 'string' },
     jobs: { type: 'string' }, profile: { type: 'string' }, candidates: { type: 'string' },
     port: { type: 'string' }, trace: { type: 'boolean' }, resume: { type: 'boolean' }, model: { type: 'string' },
-    'from-seed': { type: 'string' }, 'from-builds': { type: 'string' }, 'from-dachou-builds': { type: 'string' },
+    'from-seed': { type: 'string' }, 'from-builds': { type: 'string' },
     stall: { type: 'string' }, 'stall-mode': { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
     'fixed-level': { type: 'boolean' },
@@ -35,6 +33,8 @@ const { positionals, values } = parseArgs({
 });
 const command = positionals[0];
 const host = resolve(values.host ?? join(runtime, upstreamFolder));
+const resultFolder = resolve(values.results ?? join(project, 'results'));
+let regulationVersion;
 
 function integer(key, fallback, min, max) {
   const n = Number(values[key] ?? fallback);
@@ -63,7 +63,7 @@ async function setup() {
     await pipeline(response.body, createWriteStream(zip));
     await execute('tar', ['-xf', zip, '-C', runtime], { cwd: runtime });
   }
-  installStrategy(host);
+  installStrategy(host, values.version);
   if (existsSync(join(host, 'public', 'index.html'))) {
     await runNpm(['install', '--omit=dev', '--ignore-scripts', '--package-lock=false', '--no-audit', '--no-fund']);
     await runNpm(['run', 'vendor']);
@@ -149,14 +149,15 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--from-dachou-builds N] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--version 规则] [--results 目录] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
   if (values['fixed-level'] && command !== 'train-builds') throw new Error('--fixed-level 只支持 train-builds。');
   if (command === 'setup') return setup();
   if (values['stack-policy'] && values['hybrid-policy']) throw new Error('请在叠层优先和混合打法中选择一种。');
-  installStrategy(host);
+  installStrategy(host, values.version);
+  regulationVersion = verifyHost(host, values.version);
   if (command === 'serve') {
     if (!existsSync(join(host, 'public', 'index.html'))) throw new Error('网页需要完整的模拟器源码或整合包。');
     const port = integer('port', 3000, 1, 65535);
@@ -167,32 +168,29 @@ async function main() {
       REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };
     return execute(process.execPath, ['server/index.js'], { env });
   }
-  const level = integer('level', ['train-dachou', 'train-builds'].includes(command) ? 1 : 5, 1, 20);
+  const level = integer('level', command === 'train-builds' ? 1 : 5, 1, 20);
   const seed = integer('seed', 7300, 1, 2 ** 31 - 100_000);
-  const games = integer('games', values['fixed-level'] ? 20 : command === 'train-dachou' ? 12 : command === 'tune' ? 8 : 1, 1, 1000);
-  const jobs = integer('jobs', 2, 1, 16);
+  const games = integer('games', values['fixed-level'] ? 20 : command === 'tune' ? 8 : 1, 1, 1000);
+  const jobs = integer('jobs', 2, 1, 4);
   const options = { level, seed, games, jobs };
+  const lastSeed = command === 'tune' ? seed + 2 * games + 999 : seed + games - 1;
+  if ((command === 'tune' && seed <= 200019 && lastSeed >= 200000) ||
+      (command === 'train-builds' && seed >= 200000 && seed <= 200019)) {
+    throw new Error('200000–200019 保留给独立评估。');
+  }
   if (values.trace && (command !== 'play' || games !== 1)) throw new Error('--trace 只支持 play --games 1。');
   installLayerTrace(host);
   if (command === 'train-builds') {
     const fromSeed = values['from-seed'] === undefined ? undefined : integer('from-seed', 0, 1, 2 ** 31 - 100_000);
     const fromBuilds = values['from-builds'] === undefined ? undefined : integer('from-builds', 0, 1, 2 ** 31 - 100_000);
-    const fromDachouBuilds = values['from-dachou-builds'] === undefined ? undefined : integer('from-dachou-builds', 0, 1, 2 ** 31 - 100_000);
     const stallMode = values['stall-mode'] ?? 'best-clear';
     if (!['best-clear', 'adjacent-levels'].includes(stallMode)) throw new Error('--stall-mode 必须是 best-clear 或 adjacent-levels。');
-    const { screenMechSeed, mechMinimumLevel } = await import(pathToFileURL(join(host, 'tools', 'ai', 'mech-scout.mjs')));
     const fixedLevel = values['fixed-level'] ? level : null;
     const training = await trainBuilds({ ...options, games: fixedLevel === null && values.games === undefined ? null : games,
-      fixedLevel, screenMechSeed, mechMinimumLevel,
-      limit: integer('stall', stallMode === 'adjacent-levels' ? 20 : 15, 1, 1000), stallMode, fromSeed, fromBuilds, fromDachouBuilds,
+      fixedLevel, excludeMech: true,
+      limit: integer('stall', stallMode === 'adjacent-levels' ? 20 : 15, 1, 1000), stallMode, fromSeed, fromBuilds,
       results: resultFolder, run: benchmark, resume: values.resume,
       includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });
-    console.log(JSON.stringify(training));
-    return;
-  }
-  if (command === 'train-dachou') {
-    const { screenMechSeed, mechMinimumLevel } = await import(pathToFileURL(join(host, 'tools', 'ai', 'mech-scout.mjs')));
-    const training = await trainDachou({ ...options, results: resultFolder, run: benchmark, resume: values.resume, screenMechSeed, mechMinimumLevel });
     console.log(JSON.stringify(training));
     return;
   }
