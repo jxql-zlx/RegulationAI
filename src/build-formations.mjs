@@ -98,7 +98,7 @@ export function applyFormationGoals(match, player, build) {
         !player.allChess().some(piece => piece.items?.some(item => data.item(item.id)?.giveBondId === 'lethaniaShip'))) return 7;
     const owned = player.allChess();
     if (build === 'dur-nar-courtyard' && coreCards.includes(base) && !owned.some(piece => data.baseIdOf(piece.id) === base)) {
-      return [pepe, 'chess_char_4_23_a', 'chess_char_4_26_a'].includes(base) ? 8 : 4;
+      return [pepe, 'chess_char_4_23_a', 'chess_char_4_26_a', amiya].includes(base) ? 8 : 4;
     }
     if (transition && transitionCards[base] && !owned.some(piece => data.baseIdOf(piece.id) === base) &&
         owned.filter(piece => transitionCards[data.baseIdOf(piece.id)]).length < 2) {
@@ -157,7 +157,9 @@ export function applyFormationGoals(match, player, build) {
       units.filter(piece => data.baseIdOf(piece.id) === base && pieceBonds(data, piece, match.rules).includes('lethaniaShip')).length >= 2).length : 0;
     const courtyardCore = build === 'dur-nar-courtyard' ? (
       [pepe, 'chess_char_4_23_a', 'chess_char_4_26_a'].filter(id => ids.includes(id)).length * (developing ? 27 : 17) +
-      [amiya, mon3tr, silverash].filter(id => ids.includes(id)).length * (developing ? 9 : 5)
+      [amiya, mon3tr, silverash].filter(id => ids.includes(id)).length * (developing ? 9 : 5) +
+      (developing && active.skillfulShip?.active && ids.includes(amiya) &&
+        ids.some(id => [pepe, 'chess_char_4_23_a', cloud].includes(id)) ? 24 : 0)
     ) : 0;
     const specialists = trio && developing && active.skillfulShip?.active && ids.includes(pepe) ? 30 : 0;
     const ewStrength = build === 'morph-trio' && !developing && active.arcaneShip?.active && units.some(piece =>
@@ -316,7 +318,9 @@ function placementScore(units, plan, paths, leader, body, mode, bonds, pressure,
     const warfarin = poses.find(unit => unit.base === 'chess_char_4_26_a');
     const relative = 40 * Number(Boolean(front(qiubai, carry))) +
       30 * Number(Boolean(front(warfarin, qiubai))) +
-      25 * poses.filter(unit => [amiya, silverash].includes(unit.base) && front(unit, carry)).length;
+      36 * poses.filter(unit => unit.base === amiya && front(unit, carry ?? qiubai)).length +
+      25 * poses.filter(unit => unit.base === silverash && front(unit, carry) &&
+        ['kjeragShip', 'skillfulShip'].every(id => carry.bonds.includes(id))).length;
     return relative + placementScore(units, plan, paths, leader, body, 'wave', bonds, pressure, normal, build);
   }
   const agile = poses.filter(unit => unit.bonds.includes('skillfulShip'));
