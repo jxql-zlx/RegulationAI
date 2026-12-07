@@ -9,7 +9,7 @@ import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openi
 import { buildForRoute, endDachou, mechBand, openingBands, selectOpening, startDachou } from './dachou-strategy.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
 import { buildTargets } from './formation-rules.mjs';
-import { buildCoreCards, wisadel } from './guide-training.mjs';
+import { buildCoreCards, mirrorwright, wisadel } from './guide-training.mjs';
 import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
 import { bountyDraftCards } from './choices.js';
 import { createRng, deriveSeed } from '../sim/rng.js';
@@ -157,6 +157,19 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
     const bounties = available.filter(index => cards[index]?.kind === 'bounty');
     const override = Number(process.env.REGULATION_ROUND_THREE_SLOT || '-1');
     if (Number.isInteger(override) && bounties.includes(override)) return override;
+    if (usesDachou(player) && player.lp >= 10 &&
+        [...player.board.values()].some(piece => player.gd.baseIdOf(piece.id) === mirrorwright)) {
+      const minimumChance = player.lp >= 18 ? 0.35 : 0.5;
+      const rich = bounties.map(index => {
+        const card = cards[index];
+        const chance = bountyKillChance(match, player, card);
+        const clear = card.payout === 'perfect' ? chance ** card.count : chance;
+        const coins = card.coin * (card.payout === 'perfect' ? 1 : card.count) * card.rounds;
+        return { index, coins, chance: clear };
+      }).filter(card => card.chance >= minimumChance)
+        .sort((a, b) => b.coins - a.coins || b.chance - a.chance);
+      if (rich.length) return rich[0].index;
+    }
     if (player.bandId === mechBand && usesDachou(player) && player.lp >= 10) {
       const candidates = bounties.filter(index => !cannotHitWithMech(match.gd, cards[index].enemyKey));
       const rich = candidates.map(index => ({ index, card: cards[index], chance: bountyKillChance(match, player, cards[index]) }))

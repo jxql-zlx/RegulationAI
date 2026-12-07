@@ -6,7 +6,7 @@ import { checkLoadout } from '../../shared/protocol.js';
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, isTrio, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
 import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
 import { mechRangeRecord } from './gravel-formation.mjs';
-import { amiya, blackKey, buildCoreCards, czerny, earlyLethania, guideEnabled, heyak, logos, mon3tr, pepe, silverash, transitionCards, transitionWaveScore, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { amiya, blackKey, buildCoreCards, czerny, earlyLethania, guideEnabled, heyak, logos, mirrorwright, mon3tr, pepe, silverash, transitionCards, transitionWaveScore, trioMorphTargets, wisadel } from './guide-training.mjs';
 
 const { iron, cloud, gravel } = mechCore;
 const scopeIds = new Set(['chess_item_3_02_e_a', 'chess_item_3_02_e_b']);
@@ -114,6 +114,8 @@ export function applyFormationGoals(match, player, build) {
         !player.itemCards().some(item => data.item(item.id)?.giveBondId === 'lethaniaShip') &&
         !player.allChess().some(piece => piece.items?.some(item => data.item(item.id)?.giveBondId === 'lethaniaShip'))) return 7;
     const owned = player.allChess();
+    if (player._regulationMirrorTransition && base === mirrorwright &&
+        !owned.some(piece => data.baseIdOf(piece.id) === base && data.isGolden(piece.id))) return 9;
     if (base === logos && plan.buy.includes(logos) && (cross || player._regulationCourtyardFinal) &&
         !owned.some(piece => data.baseIdOf(piece.id) === logos)) return player._regulationCourtyardFinal ? 15 : 9;
     if (cross && base === cross && !owned.some(piece => data.baseIdOf(piece.id) === base)) return 10;
@@ -209,9 +211,12 @@ export function applyFormationGoals(match, player, build) {
       ['preciShip', 'arcaneShip'].filter(id => active[id]?.tier >= 2).length * 36 : 0;
     const tempo = transition ? [...new Set(ids)].map(base => transitionValue(base, units))
       .sort((a, b) => b - a).slice(0, 2).reduce((sum, value) => sum + value, 0) * 3 : 0;
+    const mirrorTransition = player._regulationMirrorTransition ?
+      Math.min(1, units.filter(piece => data.baseIdOf(piece.id) === mirrorwright && !data.isGolden(piece.id)).length) *
+        (bonds.visiShip?.active ? 18 : 10) : 0;
     const finisher = player._regulationCourtyardFinal && ids.includes(logos) ? 150 : 0;
     return lineupBonus(build, active, ranged, ids.includes(iron)) +
-      finisher + crossBonus + courtyardCore + producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
+      finisher + mirrorTransition + crossBonus + courtyardCore + producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
       (mechDeveloping ? duplicateMechBonus(ids, active) : 0) +
       supportLineupBonus(support, bonds, units, data, supportBuild, memberships);

@@ -1,7 +1,7 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, equipItems } from './bot.js';
 import { applyFormationGoals, constrainCourtyardPlans, formationCandidates } from './build-formations.mjs';
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
-import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, logos, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, logos, mirrorwright, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 import { commandView } from './bandCommands.js';
 import { buildRoutes } from './dachou-model.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
@@ -98,8 +98,10 @@ function updateSpecialist(match, player, route) {
   const spec = specialistBuilds[build];
   const data = player.gd || match.gd;
   const tempo = buildRoutes[route].endsWith('-accelerated') ? -1 : buildRoutes[route].endsWith('-reserve') ? 1 : 0;
-  const level = 1 + spec.schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
   const variant = build === 'dur-nar-courtyard' && ({ archetto, heyak })[process.env.REGULATION_COURTYARD_CORE];
+  const extraFunds = variant && player.funds >= data.income(match.round) + 2;
+  const schedule = extraFunds ? [2, 3, 5, 8, 13] : spec.schedule;
+  const level = 1 + schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
   const requested = match.wave && variant;
   const lead = Boolean(variant && !match.wave && match.round >= data.bossRound);
   player._regulationCourtyardFinal = lead;
@@ -117,6 +119,9 @@ function updateSpecialist(match, player, route) {
   const early = requested === archetto ? ['chess_char_1_09_a', 'chess_char_1_13_a', cloud, greyy] :
     requested === heyak ? ['chess_char_1_07_a', 'chess_char_2_01_a', greyy, 'chess_char_2_24_a',
       ...(bridgeWithArchetto ? [bridge, sandal] : [])] : [];
+  if (requested && match.round <= 8 && match.bondPlayable('visiShip') && findUnit(data, player, mirrorwright)) {
+    early.push(bridge, 'chess_char_3_20_a');
+  }
   const items = Object.values(data.raw.items).filter(item =>
     spec.itemBonds?.includes(item.giveBondId) && match.bondPlayable(item.giveBondId))
     .map(item => item.id);
@@ -380,8 +385,20 @@ export function* startDachou(match, player, options, route) {
   if (!player.alive || player.ready) return null;
   updatePlan(match, player, route);
   const build = buildForRoute(route);
-  if (revised) applyFormationGoals(match, player, build);
   const data = player.gd || match.gd;
+  const mirror = data.chess(mirrorwright);
+  const plan = player._botSelf.plan;
+  player._regulationMirrorTransition = Boolean(match.wave && match.round <= 8 && mirror && !match.chessExcluded(mirror));
+  if (player._regulationMirrorTransition) {
+    plan.buy = [mirrorwright, ...plan.buy];
+    plan.keep = [mirrorwright, ...(plan.keep ?? [])];
+  }
+  if (revised) applyFormationGoals(match, player, build);
+  const earlyUpgrade = player._regulationCourtyardCenter && match.round >= 3 && match.round <= 8 &&
+    player.shop.level < Math.min(4, player._botSelf.plan.economy.level) &&
+    player.lp >= 13 && player.allChess().filter(piece => data.baseIdOf(piece.id) !== mirrorwright).length >=
+      Math.min(3, player.shop.level);
+  if (earlyUpgrade && player.funds >= Math.max(0, player.shop.upgradePrice)) player.levelUp();
   const seeksFinisher = build === 'dur-nar-courtyard' && process.env.REGULATION_COURTYARD_CORE &&
     player._botSelf.plan.buy.includes(logos) && !findUnit(data, player, logos) &&
     player.shop.level === data.maxShopLevel - 1;
