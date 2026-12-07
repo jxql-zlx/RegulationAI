@@ -6,7 +6,7 @@ import { checkLoadout } from '../../shared/protocol.js';
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, isTrio, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
 import { economyBonds, positionSupport, shortSkill, supportGoals, supportLineupBonus, supportPositionValue } from './formation-support.mjs';
 import { mechRangeRecord } from './gravel-formation.mjs';
-import { amiya, blackKey, buildCoreCards, czerny, earlyLethania, guideEnabled, heyak, logos, mirrorwright, mon3tr, pepe, silverash, transitionCards, transitionWaveScore, trioMorphTargets, wisadel } from './guide-training.mjs';
+import { amiya, archetto, bridge, sandal, blackKey, buildCoreCards, czerny, earlyLethania, guideEnabled, heyak, logos, mirrorwright, mon3tr, pepe, silverash, transitionCards, transitionWaveScore, trioMorphTargets, wisadel } from './guide-training.mjs';
 
 const { iron, cloud, gravel } = mechCore;
 const scopeIds = new Set(['chess_item_3_02_e_a', 'chess_item_3_02_e_b']);
@@ -119,6 +119,9 @@ export function applyFormationGoals(match, player, build) {
     if (base === logos && plan.buy.includes(logos) && (cross || player._regulationCourtyardFinal) &&
         !owned.some(piece => data.baseIdOf(piece.id) === logos)) return player._regulationCourtyardFinal ? 15 : 9;
     if (cross && base === cross && !owned.some(piece => data.baseIdOf(piece.id) === base)) return 10;
+    if (cross && player._regulationCoopVision && [archetto, warfarin].includes(base) &&
+        (!owned.some(piece => data.baseIdOf(piece.id) === base && data.isGolden(piece.id)) ||
+         player._regulationWantsCopy(id))) return base === archetto ? 15 : 13;
     if (cross && player._botSelf.plan.buy.includes(heyak) && base === heyak &&
         !owned.some(piece => data.baseIdOf(piece.id) === base)) return 10;
     if (crossBonds[0] && !player.bonds[crossBonds[0]]?.active &&
@@ -144,11 +147,12 @@ export function applyFormationGoals(match, player, build) {
     const unit = data.chess(id);
     return coreCards.includes(base) || coreCards.includes(unit?.charId) ? 2 : 0;
   };
-  const layerFirst = chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
+  const layerFirst = (player._regulationCoopVision && cross && match.wave) || chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
   const centerBonds = cross ? data.chess(cross)?.bonds ?? [] : [];
   const previewBonds = cross ? crossBonds.filter(id => centerBonds.includes(id)) : available;
   player._regulationPreviewLayerValue = layerFirst ?
-    outcome => previewBonds.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0) : null;
+    outcome => previewBonds.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0) *
+      (player._regulationCoopVision && id === 'visiShip' ? 3 : 1), 0) : null;
   player._regulationLayerBonds = new Set([...available,
     ...(!trio && !mechOpening && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
   const support = supportEnabled && !mechOpening && !spec ? supportGoals(match, player, data, plan, supportBuild, memberships) : null;
@@ -255,7 +259,9 @@ export function applyFormationGoals(match, player, build) {
     Object.keys(transitionCards).filter(id => data.chess(id)?.tier <= player.shop.level &&
       !owned.some(piece => data.baseIdOf(piece.id) === id) && transitionValue(id, owned) > 0)
       .sort((a, b) => transitionValue(b, owned) - transitionValue(a, owned)).slice(0, 4) : [];
-  plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
+  if (!player._regulationCoopVision || !cross || player.lp < 12) {
+    plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
+  }
   if (trio) {
     const covered = match.round <= 6 ? available.flatMap(id => player.allChess().filter(piece => (data.chess(piece.id)?.bonds ?? []).includes(id))
       .slice(0, buildTargets[build][id][0]).map(piece => piece.id)) : [];
@@ -420,6 +426,20 @@ function crossPlans(baseline, units, centerId, score) {
     }
   }
   return variants.sort((a, b) => b.score - a.score).slice(0, 4).map(row => row.plan);
+}
+
+function visionCourtyardValue(units, plan, centerId) {
+  const center = units.find(unit => unit.base === centerId);
+  if (!center) return 0;
+  const at = unit => parseKey(plan.get(unit.uid));
+  const faces = (from, to) => tileDistance(at(from), at(to)) === 1 &&
+    isStraightAhead(at(from), at(to), plan.dirOf(from.uid));
+  return units.reduce((score, unit) => {
+    if (unit === center) return score;
+    if ([amiya, warfarin].includes(unit.base) && faces(unit, center)) return score + (unit.elite ? 95 : 65);
+    if ([bridge, sandal].includes(unit.base) && faces(unit, center)) return score + (faces(center, unit) ? 80 : 32);
+    return score;
+  }, 0);
 }
 
 function placementScore(units, plan, paths, leader, body, mode, bonds, pressure, normal, build) {
@@ -588,7 +608,8 @@ export function* formationCandidates(match, player, chosen, baseline) {
   for (const mode of modes) {
     const traitsMode = mode === 'traits' || mode === 'stack';
     const score = plan => placementScore(units, plan, paths, leader, model.lead, mode, bonds, pressure, normal, player._regulationBuild) +
-      regulationPositionValue(match, player, plan, active, weight) * (mode === 'stack' ? 4 : traitsMode ? 2 : 1);
+      regulationPositionValue(match, player, plan, active, weight) * (mode === 'stack' ? 4 : traitsMode ? 2 : 1) +
+      (traitsMode && player._regulationCoopVision ? visionCourtyardValue(units, plan, cross) : 0);
     const build = player._regulationBuild;
     const recipient = build === 'dur-nar-courtyard' ? 'chess_char_4_23_a' : build === 'morph-trio' ? heyak : null;
     let current = traitsMode && recipient ? courtyardSeed(baseline, units, score, recipient) : baseline;

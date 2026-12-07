@@ -9,7 +9,13 @@ export const regulationVersion = 'act3autochess@V3_1_1';
 const oldRules = 'act3autochess@V3_1';
 const importLine = "import { REGULATION_LOCAL_AI } from './regulation-local.mjs';";
 const registryTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT]);';
-const installedTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI]);';
+const previousTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI]);';
+const installedTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI, REGULATION_VISION_AI, REGULATION_VICTORIA_AI, REGULATION_RAID_AI]);';
+const coopImports = [
+  "import { REGULATION_LOCAL_AI as REGULATION_VISION_AI } from './regulation-local.mjs?id=regulation-vision&profile=dur-nar-courtyard&courtyard=archetto&stack=layers';",
+  "import { REGULATION_LOCAL_AI as REGULATION_VICTORIA_AI } from './regulation-local.mjs?id=regulation-victoria&profile=stalwart-victoria';",
+  "import { REGULATION_LOCAL_AI as REGULATION_RAID_AI } from './regulation-local.mjs?id=regulation-raid&profile=raid-kazimierz';",
+];
 const originalTrace = "'./ai/layer-trace.mjs'";
 const installedTrace = "'./ai/regulation-layer-trace.mjs'";
 export const layerBench = 'tools/regulation-botbench.mjs';
@@ -34,12 +40,15 @@ export function verifyHost(host, requested) {
 }
 
 export function registerStrategy(source) {
-  if (source.includes(importLine) && source.includes(installedTail)) return source;
+  if (source.includes(importLine) && source.includes(installedTail) && coopImports.every(line => source.includes(line))) return source;
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  if (source.includes(importLine) && source.split(previousTail).length === 2 && !coopImports.some(line => source.includes(line))) {
+    return source.replace(importLine, [importLine, ...coopImports].join(newline)).replace(previousTail, installedTail);
+  }
   if (source.includes(importLine) || source.includes(installedTail) || source.split(registryTail).length !== 2) {
     throw new Error('策略注册文件与受支持的上游版本不匹配。请使用原始版本源码。');
   }
-  const newline = source.includes('\r\n') ? '\r\n' : '\n';
-  return importLine + newline + source.replace(registryTail, installedTail);
+  return [importLine, ...coopImports, source.replace(registryTail, installedTail)].join(newline);
 }
 
 export function installStrategy(host, rules) {

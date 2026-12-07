@@ -98,9 +98,10 @@ function updateSpecialist(match, player, route) {
   const spec = specialistBuilds[build];
   const data = player.gd || match.gd;
   const tempo = buildRoutes[route].endsWith('-accelerated') ? -1 : buildRoutes[route].endsWith('-reserve') ? 1 : 0;
-  const variant = build === 'dur-nar-courtyard' && ({ archetto, heyak })[process.env.REGULATION_COURTYARD_CORE];
+  const variant = build === 'dur-nar-courtyard' && ({ archetto, heyak })[player._regulationCourtyardCore];
+  const teamVision = player._regulationCoopVision && variant;
   const extraFunds = variant && player.funds >= data.income(match.round) + 2;
-  const schedule = extraFunds ? [2, 3, 5, 8, 13] : spec.schedule;
+  const schedule = teamVision ? [2, 3, 6, 9, 13] : extraFunds ? [2, 3, 5, 8, 13] : spec.schedule;
   const level = 1 + schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
   const requested = match.wave && variant;
   const lead = Boolean(variant && !match.wave && match.round >= data.bossRound);
@@ -108,7 +109,8 @@ function updateSpecialist(match, player, route) {
   if (requested === heyak) switchCourtyardToHeyak(match, player, data);
   const bridgeWithArchetto = requested === heyak && !player._regulationCourtyardSwitched;
   const cross = bridgeWithArchetto ? archetto : requested;
-  const emphasis = requested === archetto ? ['skillfulShip', 'visiShip', 'preciShip'] :
+  const emphasis = requested === archetto ? (teamVision ? ['visiShip', 'preciShip', 'skillfulShip'] :
+    ['skillfulShip', 'visiShip', 'preciShip']) :
     bridgeWithArchetto ? ['preciShip', 'visiShip'] :
       requested === heyak || lead ? ['preciShip', 'arcaneShip'] : [];
   player._regulationCourtyardCenter = cross || null;
@@ -119,6 +121,15 @@ function updateSpecialist(match, player, route) {
   const early = requested === archetto ? ['chess_char_1_09_a', 'chess_char_1_13_a', cloud, greyy] :
     requested === heyak ? ['chess_char_1_07_a', 'chess_char_2_01_a', greyy, 'chess_char_2_24_a',
       ...(bridgeWithArchetto ? [bridge, sandal] : [])] : [];
+  const visionTargets = [archetto, bridge, sandal, 'chess_char_3_20_a', 'chess_char_1_07_a',
+    'chess_char_2_01_a', 'chess_char_2_24_a', 'chess_char_2_05_a', greyy, 'chess_char_1_06_a', mirrorwright];
+  const ownArchetto = teamVision && findUnit(data, player, archetto);
+  const ownWarfarin = teamVision && findUnit(data, player, supports[0]);
+  const holdVisionShop = teamVision && requested && player.lp > 10 &&
+    ((player.shop.level === 3 && !ownArchetto && match.round < 7) ||
+     (player.shop.level === 4 && ownArchetto && !ownWarfarin && match.round < 10));
+  const buy = teamVision && requested && match.round >= 3 ?
+    [...visionTargets, ...supports, mon3tr] : [...core, ...early, ...spec.early];
   if (requested && match.round <= 8 && match.bondPlayable('visiShip') && findUnit(data, player, mirrorwright)) {
     early.push(bridge, 'chess_char_3_20_a');
   }
@@ -127,9 +138,11 @@ function updateSpecialist(match, player, route) {
     .map(item => item.id);
   player._botSelf = { round: match.round, plan: {
     bonds: priorities.map((id, index) => ({ id, priority: Math.max(1, 5 - index) })),
-    buy: [...new Set([...(variant && match.round >= 12 ? [logos] : []), ...core, ...early, ...spec.early])],
+    buy: [...new Set([...(variant && match.round >= 12 ? [logos] : []), ...buy])],
     ...(variant ? { keep: [logos, ...(cross ? [cross, ...supports] : [])] } : {}),
-    economy: { level: lead ? data.maxShopLevel : level, maxRefreshes: lead || bridgeWithArchetto || tempo === 1 ? 8 : 6 },
+    economy: { level: lead ? data.maxShopLevel : level,
+      holdLevel: Boolean(holdVisionShop),
+      maxRefreshes: lead || teamVision || bridgeWithArchetto || tempo === 1 ? 8 : 6 },
     items: { buy: variant && match.round >= 9 ? [...items, ...scopes] : items, ...(variant && { keep: scopes }) },
   } };
 }
@@ -359,7 +372,7 @@ const prep = createBotPrepSteps({
     equipCourtyardFinisher(match, player);
     equipItems(match, player);
     if (player._regulationBuild === 'dur-nar-courtyard') {
-      if (match.wave && process.env.REGULATION_COURTYARD_CORE === 'heyak' &&
+      if (match.wave && player._regulationCourtyardCore === 'heyak' &&
           switchCourtyardToHeyak(match, player, player.gd || match.gd)) {
         player._regulationCourtyardCenter = heyak;
         player._regulationCourtyardBonds = ['preciShip', 'arcaneShip'].filter(id => match.bondPlayable(id));
@@ -398,8 +411,8 @@ export function* startDachou(match, player, options, route) {
     player.shop.level < Math.min(4, player._botSelf.plan.economy.level) &&
     player.lp >= 13 && player.allChess().filter(piece => data.baseIdOf(piece.id) !== mirrorwright).length >=
       Math.min(3, player.shop.level);
-  if (earlyUpgrade && player.funds >= Math.max(0, player.shop.upgradePrice)) player.levelUp();
-  const seeksFinisher = build === 'dur-nar-courtyard' && process.env.REGULATION_COURTYARD_CORE &&
+  if (earlyUpgrade && !player._botSelf.plan.economy.holdLevel && player.funds >= Math.max(0, player.shop.upgradePrice)) player.levelUp();
+  const seeksFinisher = build === 'dur-nar-courtyard' && player._regulationCourtyardCore &&
     player._botSelf.plan.buy.includes(logos) && !findUnit(data, player, logos) &&
     player.shop.level === data.maxShopLevel - 1;
   if (seeksFinisher && (player._regulationCourtyardFinal ||
@@ -407,8 +420,10 @@ export function* startDachou(match, player, options, route) {
     const reserve = player._regulationCourtyardFinal ? 2 : 3;
     if (player.funds >= Math.max(0, player.shop.upgradePrice) + reserve) player.levelUp();
   }
-  player._regulationShopChess = build === 'mech' && match.round <= 6 && findUnit(data, player, iron) ?
-    id => player._botSelf.plan.buy.includes(data.baseIdOf(id)) : null;
+  const focusShop = (player._regulationCoopVision && player._regulationCourtyardCenter && match.round >= 3 &&
+    player.lp >= 12 && player.allChess().length >= Math.min(4, player.deployCap)) ||
+    (build === 'mech' && match.round <= 6 && findUnit(data, player, iron));
+  player._regulationShopChess = focusShop ? id => plan.buy.includes(data.baseIdOf(id)) : null;
   player.autoPickCommands();
   botUseCommand(match, player);
   return yield* prep.prepBegin(match, player, options);

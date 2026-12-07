@@ -27,7 +27,7 @@ const { positionals, values } = parseArgs({
     stall: { type: 'string' }, 'stall-mode': { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
     'fixed-level': { type: 'boolean' },
-    'only-build': { type: 'string' }, 'courtyard-core': { type: 'string' },
+    'coop-lineup': { type: 'boolean' }, 'only-build': { type: 'string' }, 'courtyard-core': { type: 'string' },
     'round-three-slot': { type: 'string' }, 'opening-bounty': { type: 'boolean' },
   },
 });
@@ -149,10 +149,11 @@ async function tune(options) {
 
 async function main() {
   if (values.help || !command || !commands.includes(command) || positionals.length !== 1) {
-    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--version 规则] [--results 目录] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--courtyard-core archetto|heyak] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--trace]`);
+    console.log(`node cli.mjs <${commands.join('|')}> [--host 模拟器源码目录] [--level 1–20] [--games N] [--seed N] [--jobs N] [--profile ${profileNames.join('|')}] [--model 文件] [--resume] [--from-seed N | --from-builds N] [--version 规则] [--results 目录] [--stall N] [--stall-mode best-clear|adjacent-levels] [--fixed-level] [--stack-lanes] [--only-build 打法] [--courtyard-core archetto|heyak] [--stack-policy | --hybrid-policy] [--opening-bounty] [--round-three-slot N] [--candidates 策略1,策略2] [--port 3000] [--coop-lineup] [--trace]`);
     if (command && !values.help) process.exitCode = 1;
     return;
   }
+  if (values['coop-lineup'] && command !== 'serve') throw new Error('--coop-lineup 只支持 serve。');
   if (values['courtyard-core'] && !['archetto', 'heyak'].includes(values['courtyard-core'])) {
     throw new Error('--courtyard-core 必须为 archetto 或 heyak。');
   }
@@ -172,7 +173,8 @@ async function main() {
       throw new Error('--courtyard-core 需要坚雷四合院策略。');
     }
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
-      SP_BOT_STRATEGY_SEATS: '', SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
+      SP_BOT_STRATEGY_SEATS: values['coop-lineup'] ? '0:regulation-vision,1:regulation-victoria,2:regulation-raid,3:regulation-raid' : '',
+      SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
       REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile),
       REGULATION_COURTYARD_CORE: values['courtyard-core'] ?? '', REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };
     return execute(process.execPath, ['server/index.js'], { env });

@@ -111,13 +111,15 @@ function openingBountyProbe(match, player) {
 }
 
 export const REGULATION_LOCAL_AI = defineBotStrategy({
-  id: 'regulation-local',
+  id: settings.get('id') ?? 'regulation-local',
   base,
   pickBand(match, player) {
     const data = player.gd || match.gd;
     if (!supportedRules.has(data.config.version?.id)) return botPickBand(match, player);
     if (dachou) {
-      player._regulationStack = process.env.REGULATION_STACK_POLICY || (stackLane ? 'layers' : '');
+      player._regulationStack = (settings.get('stack') ?? process.env.REGULATION_STACK_POLICY) || (stackLane ? 'layers' : '');
+      player._regulationCourtyardCore = settings.get('courtyard') ?? process.env.REGULATION_COURTYARD_CORE;
+      player._regulationCoopVision = !match.isSolo && player._regulationCourtyardCore === 'archetto';
       const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
       const disabled = [...(match.disabledBonds || [])].sort();
       const input = openingFeatures(level, match.stageId, match.bossId, disabled);

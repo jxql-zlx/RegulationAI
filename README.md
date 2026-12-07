@@ -42,6 +42,17 @@ node cli.mjs train-builds --from-builds 132000 --seed 140000 --fixed-level --lev
 
 `--stack-lanes` 同时开启通关和叠层线，共十条。`--only-build` 可单选打法。课程训练用真实胜负升降难度。叠层线路按领袖战前的核心盟约永久层、正式晋升和核心卡等奖励优化。`--resume` 用同一批次的设置继续已有检查点。启动上述命令会正式训练。
 
+## 三席远见联机
+
+用 `serve --coop-lineup` 启用预设席位。第一席的 AI 托管使用坚雷空弦叠层，第二、三席分别使用坚守维多利亚和突袭卡西米尔。房间可选择险境模拟以保留灵巧；建局时还会随机禁用部分盟约。坚雷在远见、精准可用时优先找渡桥、空弦和低阶精准牌，短暂留三本、四本找缺少的空弦或华法琳，实际站位预演优先远见叠层。
+
+```powershell
+node cli.mjs serve --host "D:\Games\Stronghold-Protocol" --coop-lineup --port 3054
+'{"op":"reset","lineup":"vision-coop","difficulty":"NORMAL","seed":140055}' | node training/bridge.mjs
+```
+
+第二条命令用本地模拟引擎跑完整三席对局，返回胜负、各席最终永久层数和逐回合站位及叠层 JSON。
+
 ## 接入本地训练框架
 
 需要 Python 3.12。建议新建环境并安装依赖。

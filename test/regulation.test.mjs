@@ -26,7 +26,7 @@ test('strategy registration is idempotent and accepts the pinned registry only',
   const original = 'const registry = createBotRegistry([\r\n  IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT]);\r\n';
   const installed = registerStrategy(original);
   assert.match(installed, /import.*REGULATION_LOCAL_AI.*\r\n/);
-  assert.match(installed, /IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI\]\)/);
+  assert.match(installed, /IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI, REGULATION_VISION_AI, REGULATION_VICTORIA_AI, REGULATION_RAID_AI\]\)/);
   assert.equal(registerStrategy(installed), installed);
   assert.throws(() => registerStrategy('const changed = true;'), /受支持的上游版本/);
 });

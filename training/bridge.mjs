@@ -1,17 +1,20 @@
 import { createInterface } from 'node:readline';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
+import { installLayerTrace, installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
 import { profiles } from '../src/regulation-policy.mjs';
+import { summarizeRoundLayers } from '../src/round-layers.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from '../src/dachou-model.mjs';
 
 const host = resolve(process.argv[2] || fileURLToPath(new URL(`../runtime/${upstreamFolder}/`, import.meta.url)));
 const rules = verifyHost(host, process.argv[3] || undefined);
 installStrategy(host, rules);
 const fromHost = name => pathToFileURL(join(host, name)).href;
+const { getBotStrategy } = await import(fromHost('server/match/botStrategies.js'));
 const { Match } = await import(fromHost('server/match/Match.js'));
 const { VirtualScheduler } = await import(fromHost('server/match/scheduler.js'));
 const { getVersionData } = await import(fromHost('server/data.js'));
+const { setGameData } = await import(fromHost('server/sim/content/support/index.js'));
 const { officialModeId } = await import(fromHost('shared/versions.js'));
 
 const actionCount = 96;
@@ -21,6 +24,7 @@ const validProfiles = new Set([...Object.keys(profiles), ...dachouProfiles.filte
 const quiet = { info() {}, debug() {}, warn() {}, error() {} };
 const data = getVersionData(rules, { log: quiet });
 if (!data) throw new Error(`无法加载 ${rules}`);
+setGameData(data);
 const small = n => Math.max(0, Math.min(1, n));
 const code = id => {
   let hash = 0;
@@ -39,10 +43,19 @@ async function strategy({ profile, model, reserve }) {
 }
 
 class Episode {
-  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true }) {
+  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup }) {
     if (!Number.isSafeInteger(seed) || seed <= 0 || seed > 0x7fffffff || (seed >= 200000 && seed <= 200019)) {
       throw new Error('无效种子，200000–200019 保留给最终独立评估');
     }
+    if (lineup === 'vision-coop') {
+      const bots = ['regulation-vision', 'regulation-victoria', 'regulation-raid'].map(id => getBotStrategy(id));
+      const modeId = officialModeId(data.config, 'coop', difficulty);
+      if (!modeId) throw new Error('该版本没有请求的合作难度');
+      installLayerTrace(host);
+      const { traceLayers } = await import(fromHost('tools/ai/regulation-layer-trace.mjs'));
+      return new Episode(seed, 'coop', modeId, bots, false, traceLayers);
+    }
+    if (lineup) throw new Error('未知的合作阵容');
     if (![1, 3].includes(seats?.length)) throw new Error('目前支持单席和三席');
     const mode = seats.length === 1 ? 'solo' : 'coop';
     const modeId = officialModeId(data.config, mode, mode === 'solo' ? `mode_single_${level}` : difficulty);
@@ -51,7 +64,7 @@ class Episode {
     return new Episode(seed, mode, modeId, bots, controlled);
   }
 
-  constructor(seed, mode, modeId, bots, controlled) {
+  constructor(seed, mode, modeId, bots, controlled, traceLayers) {
     this.waiting = new Map();
     this.summary = null;
     this.scheduler = new VirtualScheduler();
@@ -69,16 +82,32 @@ class Episode {
         this.waiting.set(player.seat, { player, offset, remaining: decisionsPerSeat });
       };
     }
+    if (traceLayers) {
+      this.report = { seed, version: rules, modeId, stageId: this.match.stageId, bossId: this.match.bossId,
+        strategies: bots.map(bot => bot.id), bossRound: this.match.gd.bossRound };
+      this.snapshot = traceLayers(this.match, this.report);
+    }
     this.match.start();
   }
 
   advance() {
     for (let i = 0; i < 5_000_000; i++) {
       if (this.errors.length || this.match.errorCount) throw new Error(this.errors[0] ?? '模拟器内部错误');
+      if (this.snapshot && ['SETTLE', 'RESULT'].includes(this.match.phase)) {
+        const key = `${this.match.round}:${this.match.phase}`;
+        if (key !== this.lastSnapshot) { this.lastSnapshot = key; this.snapshot(); }
+      }
       if (this.summary) {
         const { victory, roundsPassed, reason } = this.summary;
+        const report = this.report && {
+          seed: this.report.seed, version: rules, modeId: this.report.modeId, stageId: this.report.stageId,
+          bossId: this.report.bossId, bossRound: this.report.bossRound, strategies: this.report.strategies,
+          players: this.match.order.map(p => ({ seat: p.seat, pid: p.playerId, band: p.bandId, lp: p.lp,
+            layers: { ...p.layers } })),
+          disabled: [...this.match.disabledBonds], roundLayers: summarizeRoundLayers(this.report),
+        };
         this.match.dispose();
-        return { done: true, victory, roundsPassed, reason };
+        return { done: true, victory, roundsPassed, reason, ...(report && { report }) };
       }
       if (this.waiting.size) return this.view();
       if (!this.scheduler.runNext()) break;
