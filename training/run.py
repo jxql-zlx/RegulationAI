@@ -164,6 +164,16 @@ def main():
     if not args.output and (not args.smoke or args.framework == "optuna"):
         parser.error("请通过 --output 指定本地输出路径")
     {"optuna": optimize, "maskable": maskable, "coop": coop}[args.framework](args)
+    if not args.smoke:
+        from training.journal import label, log
+        from uuid import uuid4
+        volume = {"optuna": f"{args.trials} 次搜索，每次 {args.games} 局",
+                  "maskable": f"请求 {args.steps} 步", "coop": f"{args.iterations} 次迭代"}[args.framework]
+        mode = f"联机 {args.difficulty}" if args.framework == "coop" else f"规程 {args.level}"
+        if args.framework == "maskable":
+            mode += f" {args.route}"
+        result = f"配置种子 {args.seed}，{mode}，{volume}，输出 {label(args.output)}。"
+        log(f"{args.framework} 训练", result, result + "下一步做独立评测。", uuid4().hex)
 
 
 if __name__ == "__main__":

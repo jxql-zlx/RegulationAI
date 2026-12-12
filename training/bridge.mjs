@@ -3,6 +3,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { installLayerTrace, installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
 import { profiles } from '../src/regulation-policy.mjs';
+import { decisionEncoder, observeExpert } from './decisions.mjs';
 import { coopStrategies } from '../src/specialist-builds.mjs';
 import { summarizeRoundLayers } from '../src/round-layers.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from '../src/dachou-model.mjs';
@@ -44,9 +45,12 @@ async function strategy({ profile, model, reserve }) {
 }
 
 class Episode {
-  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = 3 }) {
+  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = 3, neural }) {
     if (!Number.isSafeInteger(seed) || seed <= 0 || seed > 0x7fffffff || (seed >= 200000 && seed <= 200019)) {
       throw new Error('无效种子，200000–200019 保留给最终独立评估');
+    }
+    if (neural && (seats?.length !== 1 || lineup || !['collect', 'play', 'baseline'].includes(neural))) {
+      throw new Error('专项训练需要单人模式及有效的运行方式');
     }
     if (lineup === 'vision-coop') {
       if (![3, 4].includes(seatCount)) throw new Error('预设联机支持三席或四席');
@@ -63,10 +67,11 @@ class Episode {
     const modeId = officialModeId(data.config, mode, mode === 'solo' ? `mode_single_${level}` : difficulty);
     if (!modeId) throw new Error('该版本没有请求的难度');
     const bots = await Promise.all(seats.map(strategy));
-    return new Episode(seed, mode, modeId, bots, controlled);
+    const options = neural && { mode: neural, level, build: seats[0].profile.replace(/-(lane|stack)$/, '') };
+    return new Episode(seed, mode, modeId, bots, neural ? neural === 'play' : controlled, null, options);
   }
 
-  constructor(seed, mode, modeId, bots, controlled, traceLayers) {
+  constructor(seed, mode, modeId, bots, controlled, traceLayers, neural) {
     this.waiting = new Map();
     this.summary = null;
     this.scheduler = new VirtualScheduler();
@@ -79,6 +84,13 @@ class Episode {
       send: () => true, broadcast: () => {}, onEnd: summary => { this.summary = summary; },
     });
     this.schedule = this.match.scheduleBotPrep.bind(this.match);
+    if (neural) {
+      this.encode = decisionEncoder(data, neural.build, neural.level);
+      if (neural.mode === 'collect') {
+        this.samples = [];
+        observeExpert(this, this.match.order[0]);
+      }
+    }
     if (controlled) {
       this.match.scheduleBotPrep = (player, offset) => {
         this.waiting.set(player.seat, { player, offset, remaining: decisionsPerSeat });
@@ -110,8 +122,11 @@ class Episode {
             layers: { ...p.layers } })),
           disabled: [...this.match.disabledBonds], roundLayers: summarizeRoundLayers(this.report),
         };
+        const p = this.match.order[0];
+        const metrics = this.encode && { version: rules, stage: this.match.stageId, lp: p.lp, spent: p.stats.gold,
+          funds: p.funds, layers: { ...p.layers }, build: p._regulationBuild, samples: this.samples };
         this.match.dispose();
-        return { done: true, victory, roundsPassed, reason, ...(report && { report }) };
+        return { done: true, victory, roundsPassed, reason, ...metrics, ...(report && { report }) };
       }
       if (this.waiting.size) return this.view();
       if (!this.scheduler.runNext()) break;
@@ -144,7 +159,7 @@ class Episode {
       if (price <= player.funds) actions.push({ type: 5, id: slot.id, price, index, run: () => player.pickReward(index) });
     });
     player.allChess().forEach((piece, index) => {
-      actions.push({ type: 6, id: piece.id, price: player.sellPriceOf(piece), index, run: () => player.sell(piece.uid) });
+      actions.push({ type: 6, id: piece.id, price: player.sellPriceOf(piece), index, uid: piece.uid, run: () => player.sell(piece.uid) });
     });
     if (actions.length > actionCount) throw new Error('模拟器动作数量超过训练空间');
     const features = [
@@ -161,6 +176,7 @@ class Episode {
     const [seat, entry] = this.waiting.entries().next().value;
     const { actions, features } = this.actions(entry.player, entry.remaining);
     this.available = actions;
+    if (this.encode) return { done: false, seat, ...this.encode(this.match, entry.player, entry.remaining, actions) };
     const observation = [...features];
     const mask = [];
     for (let i = 0; i < actionCount; i++) {
@@ -175,13 +191,17 @@ class Episode {
     const action = this.available?.[index];
     if (!Number.isInteger(index) || !action) throw new Error('动作不在当前合法动作列表内');
     const [seat, entry] = this.waiting.entries().next().value;
-    if (action.run && !action.run()?.ok) throw new Error(`模拟器拒绝候选动作 ${action.type}`);
-    if (!action.run || --entry.remaining === 0) {
+    const result = action.run?.();
+    const rejected = action.run && !result?.ok;
+    if (rejected && !this.encode) throw new Error(`模拟器拒绝候选动作 ${action.type}`);
+    if (rejected || !action.run || --entry.remaining === 0) {
       this.waiting.delete(seat);
       this.schedule(entry.player, entry.offset);
     }
     this.available = null;
-    return this.advance();
+    const state = this.advance();
+    if (rejected) state.rejected = { type: action.type, reason: result?.error ?? 'unknown' };
+    return state;
   }
 }
 
@@ -192,6 +212,8 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (request.op === 'reset') {
       episode?.match.dispose();
       episode = await Episode.create(request);
+    } else if (request.op === 'handoff' && episode?.encode && episode.available) {
+      request.index = 0;
     } else if (request.op !== 'step' || !episode) {
       throw new Error('请先开始对局');
     }

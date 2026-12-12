@@ -203,6 +203,10 @@ async function main() {
       limit: integer('stall', stallMode === 'adjacent-levels' ? 20 : 15, 1, 1000), stallMode, fromSeed, fromBuilds,
       results: resultFolder, run: benchmark, resume: values.resume,
       includeStacks: values['stack-lanes'], onlyBuild: values['only-build'] });
+    const { journal } = await import('./src/training-journal.mjs');
+    const counts = training.map(x => x.profile + ' ' + x.matches + ' 局').join('，');
+    await journal({ title: '开局模型训练，种子 ' + seed, details: counts + '。输出 ' + resultFolder,
+      next: counts + '。在 ' + resultFolder + ' 核对权重后做独立评测。' });
     console.log(JSON.stringify(training));
     return;
   }

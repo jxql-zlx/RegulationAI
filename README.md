@@ -1,5 +1,7 @@
 # 规程本地 AI
 
+训练或接手本地实验请先看[专项整备模型](#regulationai-专项整备模型)和交接末尾。每次训练结束后，程序会追加训练记录与交接记录。
+
 用 CPU 在本地运行《明日方舟》卫戍协议「规程·序列Ⅰ」的同人模拟。策略可以自动选开局、采购、升级、合成、配装和布阵。当前模拟器为 Stronghold-Protocol v0.4.2，默认为 `act3autochess@V3_1_1`。原版规则可指定 `--version act3autochess@V3_1` 复跑。使用旧 v0.4.0 主机时默认选旧规则。[上游 v0.4.2](https://github.com/sganggs/Stronghold-Protocol/releases/tag/v0.4.2)
 
 ## 本地运行
@@ -88,3 +90,87 @@ python -m venv .venv
 执行 `npm test` 和本次涉及的训练框架检查。使用 `feat:`、`fix:`、`refactor:`、`docs:` 或 `test:` 前缀提交。仓库只发布本项目的源码、测试和说明。完整模拟器、上游游戏素材、回放、权重、训练数据库和交接材料均存本地。尤其避免将自选输出位置产生的文件加入提交。
 
 本项目代码按 GPL-3.0-or-later 提供。上游模拟器的代码许可与素材权利说明见其仓库。游戏相关素材版权归原权利人所有。 [上游许可及素材说明](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.2/NOTICE.md)
+
+
+## RegulationAI 专项整备模型
+
+这是单人规程的可选训练入口。原有开局策略、联机、396 维观测和默认对战方式仍可使用。旧版复奏开局 MLP 有 531 个参数（29 → 16 → 3），负责选开局分支。新策略在每轮整备时决定至多 8 次经济操作，包括冻结、刷新、升本、买牌、选奖励、卖牌和交还规则。站位、装备、技能、选怪以及交还后的整备仍由规则完成。
+
+### 交接和训练记录
+
+新会话接手时只读取交接末尾，按需查对应实验的 `settings.json`、`metrics.json` 和 `summary.json`。同一次执行中沿用已有上下文。训练、续训和评测结束后，程序追加详细记录到本地 `results/TRAINING.md`，并追加简短交接到 `results/HANDOFF.md`。如已有交接，在本地 `results/journal.json` 设置 `{"handoff":"交接.md"}`，相对路径以 results 为基准，也可填写绝对路径。两位操作者用同一工作区时共享 SQLite 去重索引，写入不需要读取 Markdown。并行实验使用不同输出目录。只做框架冒烟测试不会记作训练。
+
+### 网络与输入
+
+| 模型 | 参数量 | 网络 | 仅推理文件实测 |
+| --- | ---: | --- | ---: |
+| RegulationAI-Tiny | 372,658 | 16 维 ID 嵌入、候选 MLP、均值和最大值池化、352/352/208 维主干、共享动作评分头和价值头 | 1,510,616 字节 |
+| RegulationAI-Small | 1,023,314 | 继承 Tiny 的共享层，新增 3 层宽度 160 的四头 Transformer，残差输出零初始化 | 4,115,232 字节 |
+
+每步使用 32 个全局特征和最多 96 条各 24 维的候选记录。输入来自当前可见的回合、地图、商店、费用、棋子、合成、羁绊层数与持有状态。词表和规则版本随检查点校验。按动作掩码归一化概率，推理时仅取合法候选。检查点损坏、观测异常、非有限输出或模拟器拒绝动作时记录原因并交还规则。初版尚未完整编码棋盘路径和技能时机。
+
+### 本地复跑
+
+使用 Node.js 24、Python 3.12 和本地模拟器 0.4.2。下面命令在仓库根目录运行。已有可用环境和模拟器可跳过安装。本次行为克隆使用 PyTorch 2.9.1 和 CUDA，未检测到 CUDA 时可用 CPU。PPO 和评测使用 CPU。全队同时最多 4 个单线程对局，分开运行下列命令。
+
+```powershell
+node cli.mjs setup
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install torch==2.9.1
+python -m pip install -r training/requirements.txt
+```
+
+以下示例用复奏 `encore`。旧权重仅保存在本机。没有旧权重时，采样可省略 `--models results/builds-170000`，评测可指定 `--baselines rules`。独立复现实验请使用空的本地输出目录。所有示例均以 `results/specialist-v1` 为默认实验根目录。
+
+```powershell
+$r = "results/specialist-v1"
+python -m training.experts --models results/builds-170000 --train 40 --valid 8 --jobs 3
+python -m training.evaluate_policy --jobs 3
+python -m training.clone --epochs 22
+python -m training.clone --epochs 24 --resume
+python -m training.reinforce --iterations 2
+python -m training.reinforce --iterations 4 --resume
+python -m training.reinforce --reward terminal --output "$r/tiny-terminal" --iterations 4
+python -m training.evaluate_policy --baselines --checkpoint "$r/tiny-bc/best.pt" "$r/tiny-ppo/latest.pt" "$r/tiny-terminal/latest.pt" --output "$r/compare-dev" --jobs 3
+```
+
+采样器在专家操作前记录状态和候选，只保留被模拟器接受的动作。每局独立压缩保存，样本通过同局下一条索引关联，按整局拆分训练与验证。行为克隆联合优化掩码交叉熵和价值误差，按验证损失选择 `best.pt`。MaskablePPO 训练支持仅终局奖励，默认另加通关进度、损血和反复冻结的分项反馈，拒绝动作单独处理。训练进度见各目录 `metrics.json`。续训保持数据、初始化文件和超参数一致，加 `--resume` 并提高累计轮数。PPO 恢复时重放未结束对局的动作前缀并校验状态。
+
+扩充专家集后，可从 Tiny 共享权重分别训练两种规模。推理副本不包含优化器，导出时拒绝覆盖同名文件。
+
+```powershell
+python -m training.experts --data "$r/extra" --models results/builds-170000 --train 80 --valid 16 --offset 100 --jobs 2
+python -m training.clone --data "$r/experts" "$r/extra" --initial "$r/tiny-ppo/latest.pt" --size tiny --epochs 10 --lr 0.0002 --output "$r/tiny-v2"
+python -m training.clone --data "$r/experts" "$r/extra" --initial "$r/tiny-ppo/latest.pt" --size small --epochs 10 --lr 0.0002 --output "$r/small-bc"
+python -m training.reinforce --initial "$r/small-bc/best.pt" --output "$r/small-ppo" --iterations 4
+python -m training.policy "$r/tiny-v2/best.pt" "$r/frozen/tiny-v2.pt"
+python -m training.policy "$r/small-ppo/latest.pt" "$r/frozen/small-ppo.pt"
+python -m training.evaluate_policy --checkpoint "$r/frozen/tiny-v2.pt" "$r/frozen/small-ppo.pt" --levels 15 --offset 100 --games 20 --jobs 3 --output "$r/compare-hard-dev"
+```
+
+训练、验证、PPO、开发、独立测试种子段分别从 231000、241000、251000、261000、271000 开始，每段最多 10,000 局。评测默认使用开发段。固定候选后才用 `--split test`，选择未用过的 `--offset` 和新输出目录。保留 200000–200019，不用于这些实验。汇总含各难度胜率所需的胜局数与局数、回合、剩余生命、资源支出比例、终局层数、动作耗时和异常数。单局结果含具体异常。缓存命中时复用原始结果，吞吐量仅计新模拟的局数。
+
+### 首轮实验
+
+两批共 120 局训练、24 局验证，分别有 9,712 和 1,924 条专家动作。第一版 Tiny 的验证动作准确率为 61.60%，增加数据并从 Tiny PPO 权重初始化后为 65.28%，Small 为 66.22%。这些指标反映模仿专家的程度，实战效果另按通关统计。
+
+| 复奏单人策略 | 混合开发组胜局 | 规程 15 独立组胜局 | 独立组平均存活回合 | 独立组单次推理 |
+| --- | ---: | ---: | ---: | ---: |
+| 规则 | 15/20 | 5/20 | 11.90 | — |
+| 旧开局 MLP | 16/20 | 7/20 | 11.95 | — |
+| Tiny 初版行为克隆 | 15/20 | — | — | — |
+| Tiny 初版 PPO，仅终局奖励 | 16/20 | — | — | — |
+| Tiny 初版 PPO，分项奖励 | 17/20 | — | — | — |
+| Tiny 扩充数据后行为克隆 | 17/20 | 3/20 | 10.95 | 0.76 毫秒 |
+| Small 行为克隆 | 17/20 | — | — | — |
+| Small PPO | 17/20 | 8/20 | 12.35 | 1.52 毫秒 |
+
+混合开发组使用 261000–261019，规程 1、5、10、15 各 5 局。独立组使用 271100–271119，四个策略对相同的 20 个种子各打一局，未记录动作异常。更早的另一组 271000–271019 仅测试规则、旧开局 MLP 和初版 Tiny 分项奖励 PPO，分别为 6、4、3 胜。两组独立种子均已使用。规程 15 尚未达到每 20 局至少 16 胜的目标，保留现有默认策略。其他阵容、多人专项策略、300 万和 500 万参数模型与 Qwen 蒸馏均未在此实验中验证。
+
+### 依赖、参考和许可
+
+- 游戏模拟器来自 [Stronghold-Protocol](https://github.com/sganggs/Stronghold-Protocol)。本仓库只发布接入代码、测试与说明。上游源码、素材和模型权重各自遵循其许可。
+- 专项训练使用 [PyTorch](https://github.com/pytorch/pytorch)、[Gymnasium](https://github.com/Farama-Foundation/Gymnasium)、[Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3)、[SB3 Contrib](https://github.com/Stable-Baselines-Team/stable-baselines3-contrib)。已有联机与搜索入口使用 [PettingZoo](https://github.com/Farama-Foundation/PettingZoo)、[Ray RLlib](https://github.com/ray-project/ray) 和 [Optuna](https://github.com/optuna/optuna)。
+- 环境交互设计参考 [Alibaba ROLL](https://github.com/alibaba/ROLL) 的 [FrozenLake](https://github.com/alibaba/ROLL/blob/main/examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake.yaml) 和 [Sokoban](https://github.com/alibaba/ROLL/blob/main/examples/qwen2.5-vl-3B-agentic/agentic_val_sokoban.yaml) 示例。[Qwen3](https://github.com/QwenLM/Qwen3)、[Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) 和 [Transformers](https://github.com/huggingface/transformers) 是后续本地教师模型候选。本轮运行不依赖它们。
+- 本项目按 [GPLv3](LICENSE) 发布。复用第三方代码或权重时须另行遵守相应项目的许可证。

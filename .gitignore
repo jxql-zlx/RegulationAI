@@ -3,3 +3,10 @@ results/
 *.tmp
 __pycache__/
 .venv/
+*.safetensors
+*.pth
+*.pt
+*.npz
+*.jsonl.gz
+*.sqlite3
+*.zip
