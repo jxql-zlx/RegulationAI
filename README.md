@@ -1,7 +1,5 @@
 # 规程本地 AI
 
-训练或接手本地实验请先看[专项整备模型](#regulationai-专项整备模型)和交接末尾。每次训练结束后，程序会追加训练记录与交接记录。
-
 用 CPU 在本地运行《明日方舟》卫戍协议「规程·序列Ⅰ」的同人模拟。策略可以自动选开局、采购、升级、合成、配装和布阵。当前模拟器为 Stronghold-Protocol v0.4.2，默认为 `act3autochess@V3_1_1`。原版规则可指定 `--version act3autochess@V3_1` 复跑。使用旧 v0.4.0 主机时默认选旧规则。[上游 v0.4.2](https://github.com/sganggs/Stronghold-Protocol/releases/tag/v0.4.2)
 
 ## 本地运行
@@ -95,10 +93,6 @@ python -m venv .venv
 ## RegulationAI 专项整备模型
 
 这是单人规程的可选训练入口。原有开局策略、联机、396 维观测和默认对战方式仍可使用。旧版复奏开局 MLP 有 531 个参数（29 → 16 → 3），负责选开局分支。新策略在每轮整备时决定至多 8 次经济操作，包括冻结、刷新、升本、买牌、选奖励、卖牌和交还规则。站位、装备、技能、选怪以及交还后的整备仍由规则完成。
-
-### 交接和训练记录
-
-新会话接手时只读取交接末尾，按需查对应实验的 `settings.json`、`metrics.json` 和 `summary.json`。同一次执行中沿用已有上下文。训练、续训和评测结束后，程序追加详细记录到本地 `results/TRAINING.md`，并追加简短交接到 `results/HANDOFF.md`。如已有交接，在本地 `results/journal.json` 设置 `{"handoff":"交接.md"}`，相对路径以 results 为基准，也可填写绝对路径。两位操作者用同一工作区时共享 SQLite 去重索引，写入不需要读取 Markdown。并行实验使用不同输出目录。只做框架冒烟测试不会记作训练。
 
 ### 网络与输入
 
