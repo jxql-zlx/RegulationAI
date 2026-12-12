@@ -8,6 +8,7 @@ import { chooseProfile, summarize } from './src/evaluate.mjs';
 import { installLayerTrace, installStrategy, layerBench, upstream, upstreamFolder, verifyHost, writeAtomically } from './src/install.mjs';
 import { summarizeRoundLayers } from './src/round-layers.mjs';
 import { profiles } from './src/regulation-policy.mjs';
+import { coopStrategies } from './src/specialist-builds.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from './src/dachou-model.mjs';
 import { trainBuilds } from './src/train-builds.mjs';
 
@@ -173,7 +174,7 @@ async function main() {
       throw new Error('--courtyard-core 需要坚雷四合院策略。');
     }
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
-      SP_BOT_STRATEGY_SEATS: values['coop-lineup'] ? '0:regulation-vision,1:regulation-victoria,2:regulation-raid,3:regulation-raid' : '',
+      SP_BOT_STRATEGY_SEATS: values['coop-lineup'] ? coopStrategies.map((id, seat) => `${seat}:${id}`).join(',') : '',
       SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
       REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile),
       REGULATION_COURTYARD_CORE: values['courtyard-core'] ?? '', REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };

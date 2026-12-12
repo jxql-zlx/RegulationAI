@@ -10,11 +10,13 @@ const oldRules = 'act3autochess@V3_1';
 const importLine = "import { REGULATION_LOCAL_AI } from './regulation-local.mjs';";
 const registryTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT]);';
 const previousTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI]);';
-const installedTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI, REGULATION_VISION_AI, REGULATION_VICTORIA_AI, REGULATION_RAID_AI]);';
+const trioTail = 'IOLETA_BOT, ADAPTIVE_BOT, IOLETA_ADAPTIVE_BOT, REGULATION_LOCAL_AI, REGULATION_VISION_AI, REGULATION_VICTORIA_AI, REGULATION_RAID_AI]);';
+const installedTail = trioTail.replace(']);', ', REGULATION_EGIR_AI]);');
 const coopImports = [
   "import { REGULATION_LOCAL_AI as REGULATION_VISION_AI } from './regulation-local.mjs?id=regulation-vision&profile=dur-nar-courtyard&courtyard=archetto&stack=layers';",
   "import { REGULATION_LOCAL_AI as REGULATION_VICTORIA_AI } from './regulation-local.mjs?id=regulation-victoria&profile=stalwart-victoria';",
   "import { REGULATION_LOCAL_AI as REGULATION_RAID_AI } from './regulation-local.mjs?id=regulation-raid&profile=raid-kazimierz';",
+  "import { REGULATION_LOCAL_AI as REGULATION_EGIR_AI } from './regulation-local.mjs?id=regulation-egir&profile=quintus-egir';",
 ];
 const originalTrace = "'./ai/layer-trace.mjs'";
 const installedTrace = "'./ai/regulation-layer-trace.mjs'";
@@ -42,6 +44,10 @@ export function verifyHost(host, requested) {
 export function registerStrategy(source) {
   if (source.includes(importLine) && source.includes(installedTail) && coopImports.every(line => source.includes(line))) return source;
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  if (source.includes(importLine) && source.split(trioTail).length === 2 &&
+      coopImports.slice(0, 3).every(line => source.includes(line)) && !source.includes(coopImports[3])) {
+    return source.replace(coopImports[2], coopImports.slice(2).join(newline)).replace(trioTail, installedTail);
+  }
   if (source.includes(importLine) && source.split(previousTail).length === 2 && !coopImports.some(line => source.includes(line))) {
     return source.replace(importLine, [importLine, ...coopImports].join(newline)).replace(previousTail, installedTail);
   }
@@ -59,7 +65,7 @@ export function installStrategy(host, rules) {
   const registered = registerStrategy(original);
   for (const name of ['regulation-local.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
     'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
-    'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs']) {
+    'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs', 'egir-formation.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }

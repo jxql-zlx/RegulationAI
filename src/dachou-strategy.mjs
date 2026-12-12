@@ -3,7 +3,7 @@ import { applyFormationGoals, constrainCourtyardPlans, formationCandidates } fro
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
 import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, logos, mirrorwright, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 import { commandView } from './bandCommands.js';
-import { buildRoutes } from './dachou-model.mjs';
+import { strategyRoutes } from './dachou-model.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
 import { isTrio, mechCore } from './formation-rules.mjs';
 
@@ -30,7 +30,7 @@ function findUnit(data, player, base, eligible) {
 const hasMorph = piece => Boolean(piece?.items?.some(item => item.id === morph));
 const hasGear = (piece, items) => Boolean(piece?.items?.some(item => items.includes(item.id)));
 
-const specialistName = route => buildRoutes[route]?.replace(/-(accelerated|reserve)$/, '');
+const specialistName = route => strategyRoutes[route]?.replace(/-(accelerated|reserve)$/, '');
 export const openingBand = route => specialistBuilds[specialistName(route)]?.bands[0] ?? (route < 3 ? mechBand :
   [3, 5, 6].includes(route) ? 'band_bonus' : 'band_damaztic');
 export const buildForRoute = route => specialistBuilds[specialistName(route)] ? specialistName(route) :
@@ -97,11 +97,13 @@ function updateSpecialist(match, player, route) {
   const build = buildForRoute(route);
   const spec = specialistBuilds[build];
   const data = player.gd || match.gd;
-  const tempo = buildRoutes[route].endsWith('-accelerated') ? -1 : buildRoutes[route].endsWith('-reserve') ? 1 : 0;
+  const tempo = strategyRoutes[route].endsWith('-accelerated') ? -1 : strategyRoutes[route].endsWith('-reserve') ? 1 : 0;
   const variant = build === 'dur-nar-courtyard' && ({ archetto, heyak })[player._regulationCourtyardCore];
-  const teamVision = player._regulationCoopVision && variant;
+  const teamVision = player._regulationCoopVision && variant === archetto;
   const extraFunds = variant && player.funds >= data.income(match.round) + 2;
-  const schedule = teamVision ? [2, 3, 6, 9, 13] : extraFunds ? [2, 3, 5, 8, 13] : spec.schedule;
+  const hardVision = teamVision && match.modeId === 'mode_multi_hard';
+  const schedule = hardVision ? [2, 3, 5, 8, 11] : teamVision ? [2, 3, 6, 9, 13] :
+    extraFunds ? [2, 3, 5, 8, 13] : spec.schedule;
   const level = 1 + schedule.filter(round => match.round >= Math.max(2, round + tempo)).length;
   const requested = match.wave && variant;
   const lead = Boolean(variant && !match.wave && match.round >= data.bossRound);
@@ -109,7 +111,9 @@ function updateSpecialist(match, player, route) {
   if (requested === heyak) switchCourtyardToHeyak(match, player, data);
   const bridgeWithArchetto = requested === heyak && !player._regulationCourtyardSwitched;
   const cross = bridgeWithArchetto ? archetto : requested;
-  const emphasis = requested === archetto ? (teamVision ? ['visiShip', 'preciShip', 'skillfulShip'] :
+  const precisionFirst = teamVision && (player.layers.visiShip >= 100 || player.bonds.visiShip?.active);
+  const coopBonds = precisionFirst ? ['preciShip', 'visiShip', 'skillfulShip'] : ['visiShip', 'preciShip', 'skillfulShip'];
+  const emphasis = requested === archetto ? (teamVision ? coopBonds :
     ['skillfulShip', 'visiShip', 'preciShip']) :
     bridgeWithArchetto ? ['preciShip', 'visiShip'] :
       requested === heyak || lead ? ['preciShip', 'arcaneShip'] : [];
@@ -121,15 +125,17 @@ function updateSpecialist(match, player, route) {
   const early = requested === archetto ? ['chess_char_1_09_a', 'chess_char_1_13_a', cloud, greyy] :
     requested === heyak ? ['chess_char_1_07_a', 'chess_char_2_01_a', greyy, 'chess_char_2_24_a',
       ...(bridgeWithArchetto ? [bridge, sandal] : [])] : [];
-  const visionTargets = [archetto, bridge, sandal, 'chess_char_3_20_a', 'chess_char_1_07_a',
+  const visionTargets = hardVision ? [bridge, 'chess_char_3_20_a', greyy] :
+    [bridge, sandal, 'chess_char_3_20_a', 'chess_char_1_07_a',
     'chess_char_2_01_a', 'chess_char_2_24_a', 'chess_char_2_05_a', greyy, 'chess_char_1_06_a', mirrorwright];
   const ownArchetto = teamVision && findUnit(data, player, archetto);
   const ownWarfarin = teamVision && findUnit(data, player, supports[0]);
-  const holdVisionShop = teamVision && requested && player.lp > 10 &&
+  const holdVisionShop = teamVision && !hardVision && requested && player.lp > 10 &&
     ((player.shop.level === 3 && !ownArchetto && match.round < 7) ||
      (player.shop.level === 4 && ownArchetto && !ownWarfarin && match.round < 10));
+  const precisionTargets = [heyak, 'chess_char_5_15_a', 'chess_char_5_23_a', 'chess_char_3_05_a', 'chess_char_3_14_a'];
   const buy = teamVision && requested && match.round >= 3 ?
-    [...visionTargets, ...supports, mon3tr] : [...core, ...early, ...spec.early];
+    [archetto, ...supports, ...precisionTargets, ...visionTargets, mon3tr] : [...core, ...early, ...spec.early];
   if (requested && match.round <= 8 && match.bondPlayable('visiShip') && findUnit(data, player, mirrorwright)) {
     early.push(bridge, 'chess_char_3_20_a');
   }
@@ -394,6 +400,19 @@ const prep = createBotPrepSteps({
       adaptive: match.botRehearsal > 1 }),
 });
 
+function transformSpare(player, view) {
+  if (!view.usable) return;
+  const data = player.gd;
+  const spare = view.targets.map(target => player.find(target.uid)).filter(loc => {
+    if (loc?.area !== 'hand') return false;
+    const piece = loc.piece;
+    const unit = data.chess(piece.id);
+    return unit && unit.tier < 6 && !data.isGolden(piece.id) && !piece.items?.length &&
+      !unit.bonds.includes('egirShip') && !unit.bonds.includes('skillfulShip');
+  }).sort((a, b) => data.tierOf(b.piece.id) - data.tierOf(a.piece.id))[0];
+  if (spare) player.useCommand(view.effectId, { uid: spare.piece.uid });
+}
+
 export function* startDachou(match, player, options, route) {
   if (!player.alive || player.ready) return null;
   updatePlan(match, player, route);
@@ -420,12 +439,15 @@ export function* startDachou(match, player, options, route) {
     const reserve = player._regulationCourtyardFinal ? 2 : 3;
     if (player.funds >= Math.max(0, player.shop.upgradePrice) + reserve) player.levelUp();
   }
-  const focusShop = (player._regulationCoopVision && player._regulationCourtyardCenter && match.round >= 3 &&
+  const focusShop = (player._regulationCoopVision && match.modeId !== 'mode_multi_hard' &&
+    player._regulationCourtyardCenter && match.round >= 3 &&
     player.lp >= 12 && player.allChess().length >= Math.min(4, player.deployCap)) ||
     (build === 'mech' && match.round <= 6 && findUnit(data, player, iron));
   player._regulationShopChess = focusShop ? id => plan.buy.includes(data.baseIdOf(id)) : null;
   player.autoPickCommands();
-  botUseCommand(match, player);
+  const command = build === 'quintus-egir' && commandView(player);
+  if (command?.bandId === 'band_mess') transformSpare(player, command);
+  else botUseCommand(match, player);
   return yield* prep.prepBegin(match, player, options);
 }
 

@@ -1,4 +1,5 @@
 import { specialistBuilds } from './specialist-builds.mjs';
+import { egirLayout, egirSubstitutes } from './egir-formation.mjs';
 import { fieldModel, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles, regulationPositionValue } from './bot.js';
 import { basePositionClass, canPlace, legalTiles, parseKey, placeClass, tileKey } from './board.js';
 import { computeBonds, pieceBonds } from './bondsMeta.js';
@@ -59,6 +60,8 @@ export function applyFormationGoals(match, player, build) {
   const spec = specialistBuilds[build];
   const cross = player._regulationCourtyardCenter;
   const crossBonds = player._regulationCourtyardBonds ?? [];
+  const egir = build === 'quintus-egir';
+  const egirTargets = egir && new Set(egirLayout(match, match.round >= 9).map(slot => slot.id));
   player._regulationLineupPool = cross ? pieces => {
     const taken = new Set();
     return [...pieces].sort((a, b) => (b.items?.length ?? 0) - (a.items?.length ?? 0)).filter(piece => {
@@ -114,6 +117,7 @@ export function applyFormationGoals(match, player, build) {
         !player.itemCards().some(item => data.item(item.id)?.giveBondId === 'lethaniaShip') &&
         !player.allChess().some(piece => piece.items?.some(item => data.item(item.id)?.giveBondId === 'lethaniaShip'))) return 7;
     const owned = player.allChess();
+    if (egir && egirTargets.has(base) && !owned.some(piece => data.baseIdOf(piece.id) === base)) return 9;
     if (player._regulationMirrorTransition && base === mirrorwright &&
         !owned.some(piece => data.baseIdOf(piece.id) === base && data.isGolden(piece.id))) return 9;
     if (base === logos && plan.buy.includes(logos) && (cross || player._regulationCourtyardFinal) &&
@@ -122,6 +126,8 @@ export function applyFormationGoals(match, player, build) {
     if (cross && player._regulationCoopVision && [archetto, warfarin].includes(base) &&
         (!owned.some(piece => data.baseIdOf(piece.id) === base && data.isGolden(piece.id)) ||
          player._regulationWantsCopy(id))) return base === archetto ? 15 : 13;
+    if (cross && player._regulationCoopVision && [heyak, 'chess_char_5_15_a', 'chess_char_5_23_a'].includes(base) &&
+        !owned.some(piece => data.baseIdOf(piece.id) === base)) return 9;
     if (cross && player._botSelf.plan.buy.includes(heyak) && base === heyak &&
         !owned.some(piece => data.baseIdOf(piece.id) === base)) return 10;
     if (crossBonds[0] && !player.bonds[crossBonds[0]]?.active &&
@@ -150,9 +156,15 @@ export function applyFormationGoals(match, player, build) {
   const layerFirst = (player._regulationCoopVision && cross && match.wave) || chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
   const centerBonds = cross ? data.chess(cross)?.bonds ?? [] : [];
   const previewBonds = cross ? crossBonds.filter(id => centerBonds.includes(id)) : available;
-  player._regulationPreviewLayerValue = layerFirst ?
-    outcome => previewBonds.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0) *
-      (player._regulationCoopVision && id === 'visiShip' ? 3 : 1), 0) : null;
+  player._regulationPreviewLayerValue = layerFirst ? outcome => {
+    if (player._regulationCoopVision && cross) {
+      const gains = outcome.layerGains ?? {};
+      const leaks = (outcome.leaked ?? []).filter(leak => leak && leak.counted !== false).length;
+      const vision = Math.min(gains.visiShip ?? 0, Math.max(0, 100 - (player.layers.visiShip ?? 0)));
+      return (gains.preciShip ?? 0) * 3 + vision - leaks * (player.lp <= 10 ? 8 : 3);
+    }
+    return previewBonds.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0);
+  } : null;
   player._regulationLayerBonds = new Set([...available,
     ...(!trio && !mechOpening && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
   const support = supportEnabled && !mechOpening && !spec ? supportGoals(match, player, data, plan, supportBuild, memberships) : null;
@@ -166,6 +178,7 @@ export function applyFormationGoals(match, player, build) {
   if (trio || spec) player._regulationFocus = crossBonds[0] ?? available[0] ?? null;
   if (build === 'mech') player._regulationPreferFormation = (plans, pieces) =>
     layerFirst && match.wave ? plans : preferMechPosition(match, player, plans, pieces);
+  if (egir) player._regulationPreferFormation = (plans, pieces) => preferEgirPosition(match, player, plans, pieces);
   if (build !== 'mech') player._regulationMorphAllowed = (piece, morph, other) => {
     const before = new Set(pieceBonds(data, piece, match.rules));
     const next = { ...piece, items: [...(piece.items ?? []), morph, ...(other ? [other] : [])] };
@@ -183,6 +196,9 @@ export function applyFormationGoals(match, player, build) {
     const ranged = units.filter(p => basePositionClass(data.chess(p.id)) === 'ranged').length;
     const developing = match.round < data.bossRound;
     const ids = units.map(piece => data.baseIdOf(piece.id));
+    const egirBonus = egir ? [...new Set(ids)].filter(id => egirTargets.has(id)).length * 21 : 0;
+    const precisionBonus = cross && player._regulationCoopVision && active.preciShip?.active ?
+      [heyak, 'chess_char_5_15_a', 'chess_char_5_23_a'].filter(id => ids.includes(id)).length * 24 : 0;
     const producers = build === 'shapeshifter' && active.lethaniaShip?.active ?
       Number(ids.includes(blackKey)) * 19 + Number(ids.includes(summerEyja)) * 34 : 0;
     const earlyLethi = build === 'shapeshifter' && available.includes('lethaniaShip') && match.round <= 6 ?
@@ -219,7 +235,7 @@ export function applyFormationGoals(match, player, build) {
       Math.min(1, units.filter(piece => data.baseIdOf(piece.id) === mirrorwright && !data.isGolden(piece.id)).length) *
         (bonds.visiShip?.active ? 18 : 10) : 0;
     const finisher = player._regulationCourtyardFinal && ids.includes(logos) ? 150 : 0;
-    return lineupBonus(build, active, ranged, ids.includes(iron)) +
+    return lineupBonus(build, active, ranged, ids.includes(iron)) + egirBonus + precisionBonus +
       finisher + mirrorTransition + crossBonus + courtyardCore + producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
       (mechDeveloping ? duplicateMechBonus(ids, active) : 0) +
@@ -261,6 +277,8 @@ export function applyFormationGoals(match, player, build) {
       .sort((a, b) => transitionValue(b, owned) - transitionValue(a, owned)).slice(0, 4) : [];
   if (!player._regulationCoopVision || !cross || player.lp < 12) {
     plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
+  } else if (match.modeId === 'mode_multi_hard') {
+    plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts])];
   }
   if (trio) {
     const covered = match.round <= 6 ? available.flatMap(id => player.allChess().filter(piece => (data.chess(piece.id)?.bonds ?? []).includes(id))
@@ -317,6 +335,58 @@ function clonePlan(base) {
   if (base.lineup) plan.lineup = base.lineup;
   if (base.swaps) plan.swaps = base.swaps;
   return plan;
+}
+
+function preferEgirPosition(match, player, plans, pieces) {
+  const data = player.gd || match.gd;
+  const baseline = plans[0];
+  const units = pieces.filter(piece => piece.kind === 'chess' && baseline.has(piece.uid))
+    .sort((a, b) => Number(data.isGolden(b.id)) - Number(data.isGolden(a.id)));
+  const owned = new Map();
+  for (const piece of units) {
+    const base = data.baseIdOf(piece.id);
+    if (!owned.has(base)) owned.set(base, piece);
+  }
+  const late = owned.has('chess_char_6_04_a') || owned.has('chess_char_5_10_a') || match.round >= 9;
+  const map = player.deployMap();
+  const variants = [];
+  const layouts = [egirLayout(match, late)];
+  if (!match.wave && match.stageId === 'act3autochess_m02') layouts.push(egirLayout(match, late, true));
+  for (const layout of new Set(layouts)) {
+    const plan = clonePlan(baseline);
+    const byTile = new Map(units.map(piece => [plan.get(piece.uid), piece]));
+    const fits = (piece, tile) => canPlace(map, placeClass(player, data.chess(piece.id)), ...parseKey(tile));
+    let matched = 0;
+    for (const { id, tile, dir } of layout) {
+      const piece = owned.get(id) ?? owned.get(egirSubstitutes.get(id));
+      if (!piece || !fits(piece, tile)) continue;
+      const from = plan.get(piece.uid);
+      const other = byTile.get(tile);
+      let displacedTo = from;
+      if (other && !fits(other, from)) {
+        const occupied = new Set(plan.values());
+        displacedTo = legalTiles(map, placeClass(player, data.chess(other.id)))
+          .map(([r, c]) => tileKey(r, c)).filter(key => !occupied.has(key))
+          .sort((a, b) => tileDistance(parseKey(a), parseKey(tile)) - tileDistance(parseKey(b), parseKey(tile)))[0];
+        if (!displacedTo) continue;
+      }
+      if (!other && [...plan.values()].includes(tile)) continue;
+      byTile.delete(from);
+      if (other && other !== piece) {
+        plan.set(other.uid, displacedTo);
+        byTile.set(displacedTo, other);
+      }
+      plan.set(piece.uid, tile);
+      plan.dirs.set(piece.uid, dir);
+      byTile.set(tile, piece);
+      matched++;
+    }
+    if (matched >= 3) variants.push({ plan, complete: matched === layout.length });
+  }
+  if (!variants.length) return plans;
+  const fitted = variants.map(v => v.plan);
+  // With missing operators, let the engine rehearse the incomplete formation against its usual plans.
+  return variants[0].complete ? fitted : [...fitted, ...plans];
 }
 
 function courtyardSeed(baseline, units, score, recipientId) {

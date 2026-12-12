@@ -1,6 +1,6 @@
 import { specialistBuilds } from './specialist-builds.mjs';
 
-const specialistRoutes = Object.keys(specialistBuilds);
+const specialistRoutes = Object.keys(specialistBuilds).filter(name => !specialistBuilds[name].coopOnly);
 const stages = [2, 3, 4, 5, 6, 9, 10, 11, 12];
 const bosses = [1, 2, 3, 4, 6, 7, 11, 12, 13, 17];
 export const routeBonds = Object.freeze(['kazimierzShip', 'indomShip', 'ursusShip', 'skillfulShip', 'preciShip', 'miraShip',
@@ -11,6 +11,9 @@ export const routes = Object.freeze(['dachou-early', 'dachou-hold', 'dachou-late
 export const buildRoutes = Object.freeze([...routes, 'encore-accelerated', 'encore-reserve',
   'shapeshifter-accelerated', 'shapeshifter-reserve', 'morph-trio', 'morph-trio-accelerated', 'morph-trio-reserve',
   ...specialistRoutes.flatMap(name => [name, name + '-accelerated', name + '-reserve'])]);
+// Co-op seats do not add training lanes or change existing checkpoint indices.
+export const strategyRoutes = Object.freeze([...buildRoutes,
+  ...Object.keys(specialistBuilds).filter(name => specialistBuilds[name].coopOnly)]);
 export const buildLanes = Object.freeze({
   'dachou-lane': ['dachou-hold', 'dachou-early', 'dachou-late'],
   'encore-lane': ['encore', 'encore-accelerated', 'encore-reserve'],

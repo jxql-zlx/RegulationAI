@@ -3,6 +3,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { installLayerTrace, installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
 import { profiles } from '../src/regulation-policy.mjs';
+import { coopStrategies } from '../src/specialist-builds.mjs';
 import { summarizeRoundLayers } from '../src/round-layers.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from '../src/dachou-model.mjs';
 
@@ -43,12 +44,13 @@ async function strategy({ profile, model, reserve }) {
 }
 
 class Episode {
-  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup }) {
+  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = 3 }) {
     if (!Number.isSafeInteger(seed) || seed <= 0 || seed > 0x7fffffff || (seed >= 200000 && seed <= 200019)) {
       throw new Error('无效种子，200000–200019 保留给最终独立评估');
     }
     if (lineup === 'vision-coop') {
-      const bots = ['regulation-vision', 'regulation-victoria', 'regulation-raid'].map(id => getBotStrategy(id));
+      if (![3, 4].includes(seatCount)) throw new Error('预设联机支持三席或四席');
+      const bots = coopStrategies.slice(0, seatCount).map(id => getBotStrategy(id));
       const modeId = officialModeId(data.config, 'coop', difficulty);
       if (!modeId) throw new Error('该版本没有请求的合作难度');
       installLayerTrace(host);
@@ -103,6 +105,8 @@ class Episode {
           seed: this.report.seed, version: rules, modeId: this.report.modeId, stageId: this.report.stageId,
           bossId: this.report.bossId, bossRound: this.report.bossRound, strategies: this.report.strategies,
           players: this.match.order.map(p => ({ seat: p.seat, pid: p.playerId, band: p.bandId, lp: p.lp,
+            bandName: this.match.gd.band(p.bandId)?.name, build: p._regulationBuild ?? null,
+            blocked: p._regulationBlocked ?? [],
             layers: { ...p.layers } })),
           disabled: [...this.match.disabledBonds], roundLayers: summarizeRoundLayers(this.report),
         };

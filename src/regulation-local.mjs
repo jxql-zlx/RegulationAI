@@ -5,9 +5,9 @@ import { profiles, shouldUpgrade, weightedBand } from './regulation-policy.mjs';
 import { closeRoundTrace, openRoundTrace } from './regulation-trace.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildLanes, buildRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, stackLanes, validModel } from './dachou-model.mjs';
+import { buildLanes, strategyRoutes, chooseRoute, dachouProfiles, needsModel, openingFeatures, routeMask, routes, stackLanes, validModel } from './dachou-model.mjs';
 import { buildForRoute, endDachou, mechBand, openingBands, selectOpening, startDachou } from './dachou-strategy.mjs';
-import { specialistBuilds } from './specialist-builds.mjs';
+import { blockedRequirements, specialistBands, specialistBuilds } from './specialist-builds.mjs';
 import { buildTargets } from './formation-rules.mjs';
 import { buildCoreCards, mirrorwright, wisadel } from './guide-training.mjs';
 import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
@@ -35,7 +35,8 @@ const archivedMech = process.env.REGULATION_ARCHIVED_MECH === '1';
 const settings = new URL(import.meta.url).searchParams;
 
 const profileName = (settings.get('profile') ?? process.env.REGULATION_AI_PROFILE) || 'draft';
-const dachou = dachouProfiles.includes(profileName);
+const coopOnly = specialistBuilds[profileName]?.coopOnly === true;
+const dachou = coopOnly || dachouProfiles.includes(profileName);
 if (!dachou && !Object.hasOwn(profiles, profileName)) throw new Error(`Unknown REGULATION_AI_PROFILE: ${profileName}`);
 const preset = dachou ? profiles.guide : profiles[profileName];
 const tuning = settings.get('reserve') ?? process.env.REGULATION_SHOP_RESERVE;
@@ -96,7 +97,8 @@ const usesDachou = player => routeByPlayer.has(player) && openingBands(routeByPl
 function pickOtherBand(match, player) {
   const { forced, pairs } = botBandWeights(match, player);
   if (forced && forced !== mechBand) return botPickBand(match, player);
-  const options = pairs.filter(([id]) => id !== mechBand && !match.bandTaken(id, player.playerId));
+  const options = pairs.filter(([id, weight]) => weight > 0 && id !== mechBand && !match.bandTaken(id, player.playerId) &&
+    (!player._regulationBlocked || (!specialistBands.has(id) && !match.gd.bandBondIds(id).some(b => match.disabledBonds.includes(b)))));
   return weightedBand(options, id => match.gd.bandBondIds(id), profile, () => match.rngBots()) ?? options[0]?.[0];
 }
 
@@ -128,8 +130,16 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       if (!mech.eligible) mask.fill(false, 0, 3);
       const picked = lane ? lane[chooseRoute(model, input)] :
         model ? routes[mask.some(Boolean) ? chooseRoute(model, input, mask) : -1] : profileName;
-      const route = buildRoutes.indexOf(picked);
+      if (coopOnly && match.isSolo) return pickOtherBand(match, player);
+      const route = strategyRoutes.indexOf(picked);
       const build = route >= 0 ? buildForRoute(route) : null;
+      if (build && !match.isSolo) {
+        const blocked = blockedRequirements(match, build, player._regulationCourtyardCore);
+        if (blocked.length) {
+          player._regulationBlocked = blocked;
+          return pickOtherBand(match, player);
+        }
+      }
       const allowed = build && (build !== 'mech' || mech.eligible);
       if (allowed) routeByPlayer.set(player, route);
       if (openingDir) {
