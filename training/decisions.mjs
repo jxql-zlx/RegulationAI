@@ -9,6 +9,19 @@ const builds = ['encore', 'morph-trio', 'dur-nar-courtyard', 'stalwart-victoria'
 const methods = ['setReady', 'freeze', 'refresh', 'levelUp', 'buy', 'pickReward', 'sell'];
 const norm = (n, max) => Math.min(1, Math.max(0, (n ?? 0) / max));
 
+// Per episode, only count permanent gains beyond each target's highest observed total.
+export function layerCounter(build) {
+  const peaks = Object.fromEntries(Object.keys(buildTargets[build]).map(id => [id, 0]));
+  return layers => {
+    let total = 0;
+    for (const id of Object.keys(peaks)) {
+      peaks[id] = Math.max(peaks[id], layers[id] ?? 0);
+      total += peaks[id];
+    }
+    return total;
+  };
+}
+
 export function decisionEncoder(data, build, level) {
   const keys = [...Object.keys(data.chess), ...Object.keys(data.items)].sort();
   // 0 = padding/no unit, 1 = unknown (e.g. custom units). Never use an ordinal ID as a magnitude.

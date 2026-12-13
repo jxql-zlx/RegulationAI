@@ -3,7 +3,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { installLayerTrace, installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
 import { profiles } from '../src/regulation-policy.mjs';
-import { decisionEncoder, observeExpert } from './decisions.mjs';
+import { decisionEncoder, layerCounter, observeExpert } from './decisions.mjs';
 import { coopStrategies } from '../src/specialist-builds.mjs';
 import { summarizeRoundLayers } from '../src/round-layers.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from '../src/dachou-model.mjs';
@@ -45,7 +45,7 @@ async function strategy({ profile, model, reserve }) {
 }
 
 class Episode {
-  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = 3, neural }) {
+  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = 3, neural, scoreLayers = false }) {
     if (!Number.isSafeInteger(seed) || seed <= 0 || seed > 0x7fffffff || (seed >= 200000 && seed <= 200019)) {
       throw new Error('无效种子，200000–200019 保留给最终独立评估');
     }
@@ -67,7 +67,7 @@ class Episode {
     const modeId = officialModeId(data.config, mode, mode === 'solo' ? `mode_single_${level}` : difficulty);
     if (!modeId) throw new Error('该版本没有请求的难度');
     const bots = await Promise.all(seats.map(strategy));
-    const options = neural && { mode: neural, level, build: seats[0].profile.replace(/-(lane|stack)$/, '') };
+    const options = neural && { mode: neural, level, scoreLayers, build: seats[0].profile.replace(/-(lane|stack)$/, '') };
     return new Episode(seed, mode, modeId, bots, neural ? neural === 'play' : controlled, null, options);
   }
 
@@ -86,6 +86,7 @@ class Episode {
     this.schedule = this.match.scheduleBotPrep.bind(this.match);
     if (neural) {
       this.encode = decisionEncoder(data, neural.build, neural.level);
+      if (neural.scoreLayers) this.countLayers = layerCounter(neural.build);
       if (neural.mode === 'collect') {
         this.samples = [];
         observeExpert(this, this.match.order[0]);
@@ -125,6 +126,7 @@ class Episode {
         const p = this.match.order[0];
         const metrics = this.encode && { version: rules, stage: this.match.stageId, lp: p.lp, spent: p.stats.gold,
           funds: p.funds, layers: { ...p.layers }, build: p._regulationBuild, samples: this.samples };
+        if (this.countLayers) metrics.targetLayers = this.countLayers(p.layers);
         this.match.dispose();
         return { done: true, victory, roundsPassed, reason, ...metrics, ...(report && { report }) };
       }
@@ -176,7 +178,11 @@ class Episode {
     const [seat, entry] = this.waiting.entries().next().value;
     const { actions, features } = this.actions(entry.player, entry.remaining);
     this.available = actions;
-    if (this.encode) return { done: false, seat, ...this.encode(this.match, entry.player, entry.remaining, actions) };
+    if (this.encode) {
+      const state = this.encode(this.match, entry.player, entry.remaining, actions);
+      if (this.countLayers) state.targetLayers = this.countLayers(entry.player.layers);
+      return { done: false, seat, ...state };
+    }
     const observation = [...features];
     const mask = [];
     for (let i = 0; i < actionCount; i++) {

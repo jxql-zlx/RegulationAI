@@ -35,6 +35,8 @@ def checkpoint(folder, count, size, config, history, games=None):
                   f'拒绝动作 {sum(len(g["failures"]) for g in games)} 次')
         title = f"{size} MaskablePPO"
         source = f"规程 {config['levels']}，PPO 起始偏移 {config.get('offset', 0)}"
+        if config["reward"] == "shaped":
+            source += f"，奖励 v{config.get('reward_version', 1)}"
         artifact = "latest.pt"
     log(title, f"{count} 参数，{result}。{source}，学习率 {config['lr']}，随机数种子 {config['seed']}。{folder}/{artifact}",
         f"{result}。评测用 {folder}/{artifact}，续训用同目录 latest.pt 和 --resume。")

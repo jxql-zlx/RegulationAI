@@ -19,7 +19,8 @@ export function rateLayers(counts) {
 
 export function layerRewardFor(raw, victory, stacking) {
   const cap = victory ? 1.10 : 0.16;
-  return cap * raw / (3 + raw) * (stacking ? 1 : 0.5);
+  // Raise the initial incentive by 20% while keeping the same win and loss caps.
+  return cap * raw / (2.5 + raw) * (stacking ? 1 : 0.5);
 }
 
 export function stackTrainingReward(result, bonds) {

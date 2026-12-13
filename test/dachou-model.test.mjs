@@ -18,6 +18,8 @@ test('reaching the hidden round adds a bonus without changing the underlying rew
   assert.equal(hiddenBonus(result), 0);
   assert.equal(matchReward({ ...result, hidden: false }), matchReward(result));
   assert.equal(matchReward({ ...result, hidden: true }), matchReward(result) + 0.35);
+  const win = lpLeft => matchReward({ ...result, victory: true, lpLeft });
+  assert.ok(Math.abs(win(25) - win(10) - 0.05) < 1e-9);
 });
 
 test('the network updates its real weights and can learn to choose a route from local features', () => {

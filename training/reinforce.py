@@ -33,14 +33,19 @@ class MaskedPrepPolicy(MaskableActorCriticPolicy):
         self.optimizer = self.optimizer_class(self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs)
 
 
-def rewards(before, after, repeat, shaped):
+def rewards(before, after, repeat, shaped, version=2):
     done = after["done"]
     terms = {"terminal": reward(after) if done else 0.}
     if shaped:
         passed = after["roundsPassed"] if done else after["round"] - 1
         terms.update(progress=.03 * max(0, passed - before["round"] + 1),
-                     loss=-.005 * max(0, before["lp"] - after["lp"]),
+                     loss=-(.0025 if version == 2 else .005) * max(0, before["lp"] - after["lp"]),
                      repeat=-.02 if repeat else 0.)
+        if version == 2:
+            # Bounded at 0.30 per episode, well below a win. Reward only new target layers.
+            start = min(600, before.get("targetLayers", 0))
+            end = min(600, after.get("targetLayers", 0))
+            terms["layers"] = .0005 * max(0, end - start)
     if after.get("rejected"):
         terms["rejection"] = -.05
     return terms
@@ -65,6 +70,7 @@ class PrepEnv(gym.Env):
         self.seed_used = seeds("ppo", 1, self.offset)[0]
         self.level = level
         self.state = self.engine.request("reset", neural="play", seats=[self.specification],
+                                         scoreLayers=self.config.get("reward_version") == 2,
                                          seed=self.seed_used, level=level)
         self.prefix, self.terms, self.failures = [], Counter(), []
         self.last_freeze = None
@@ -92,7 +98,8 @@ class PrepEnv(gym.Env):
         self.prefix.append(index)
         if state.get("rejected"):
             self.failures.append(state["rejected"])
-        parts = rewards(before, state, repeat, self.config["reward"] == "shaped")
+        parts = rewards(before, state, repeat, self.config["reward"] == "shaped",
+                        self.config.get("reward_version", 1))
         self.terms.update(parts)
         info = dict(rewards=parts)
         if state["done"]:
@@ -125,6 +132,12 @@ def train(args):
         raise FileExistsError("Use --resume or a new output directory")
     initial, record = load(latest if args.resume else args.initial)
     meta = record["metadata"]
+    if args.reward == "shaped":
+        # Never mix two reward definitions or change a saved rollout on resume.
+        if not args.resume or "reward_version" in meta["config"]:
+            config["reward_version"] = 2
+        else:
+            print("Resuming shaped rewards v1. Use a new output directory for v2.", flush=True)
     if args.resume and meta["config"] != config:
         raise ValueError("Rollout settings changed")
     if not args.resume and meta["config"]["method"] != "bc":

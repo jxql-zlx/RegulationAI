@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decisionEncoder, observeExpert } from '../training/decisions.mjs';
+import { decisionEncoder, layerCounter, observeExpert } from '../training/decisions.mjs';
+
+test('layer credit tracks distinct target peaks within one match only', () => {
+  const count = layerCounter('dur-nar-courtyard');
+  assert.equal(count({ preciShip: 10, kjeragShip: 500 }), 10);
+  assert.equal(count({ preciShip: 43, skillfulShip: 6 }), 49);
+  assert.equal(count({ preciShip: 10, visiShip: 4 }), 53);
+  assert.equal(count({ preciShip: 43, visiShip: 4 }), 53);
+  assert.equal(layerCounter('dur-nar-courtyard')({}), 0);
+});
 
 test('the recorder matches the exact sale UID and only labels accepted intents before mutation', () => {
   const player = {

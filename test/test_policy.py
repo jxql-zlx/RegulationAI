@@ -130,6 +130,20 @@ class PrepTests(unittest.TestCase):
         self.assertLess(sum(rewards(middle, middle, True, True).values()), 0)
         self.assertLessEqual(sum(rewards(middle, end, False, True).values()), -1)
 
+    def test_new_shaping_is_bounded_and_old_runs_keep_original_scale(self):
+        from training.reinforce import rewards
+        before = dict(round=7, lp=25, targetLayers=10)
+        after = dict(round=8, lp=21, done=False, targetLayers=49)
+        parts = rewards(before, after, False, True)
+        self.assertEqual(parts["loss"], -.01)
+        self.assertAlmostEqual(parts["layers"], .0195)
+        self.assertEqual(rewards(after, after, False, True)["layers"], 0.)
+        self.assertAlmostEqual(rewards(after, dict(after, targetLayers=9000), False, True)["layers"], .2755)
+        self.assertEqual(rewards(before, after, False, False), {"terminal": 0.})
+        old = rewards(before, after, False, True, version=1)
+        self.assertEqual(old["loss"], -.02)
+        self.assertNotIn("layers", old)
+
     @unittest.skipUnless((ROOT / "runtime/Stronghold-Protocol-0.4.2/package.json").exists(), "run setup first")
     def test_simulator_observation_and_handoff(self):
         with Bridge() as engine:
@@ -142,6 +156,14 @@ class PrepTests(unittest.TestCase):
             self.assertTrue(np.isfinite(obs).all())
             after = engine.request("handoff")
             self.assertGreater(after["round"], state["round"])
+            self.assertNotIn("targetLayers", state)
+            scored = engine.request("reset", **config, neural="play", scoreLayers=True)
+            self.assertEqual(scored["observation"], state["observation"])
+            while not scored["done"]:
+                previous = scored["targetLayers"]
+                scored = engine.request("handoff")
+                self.assertGreaterEqual(scored["targetLayers"], previous)
+            self.assertGreater(scored["targetLayers"], 0)
 
 
 if __name__ == "__main__":

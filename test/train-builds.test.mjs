@@ -182,6 +182,7 @@ test('winning with more layers earns extra reward in both training objectives', 
   const low = rateLayers({ arcaneShip: 100, preciShip: 100, skillfulShip: 100 }).raw;
   assert.ok(layerRewardFor(high, true, false) > layerRewardFor(low, true, false));
   assert.equal(layerRewardFor(high, true, true), 2 * layerRewardFor(high, true, false));
+  assert.ok(layerRewardFor(low, true, true) > 1.10 * low / (3 + low));
   assert.ok(layerRewardFor(high, false, true) < layerRewardFor(low, true, false));
 });
 

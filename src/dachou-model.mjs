@@ -107,5 +107,5 @@ export const hiddenBonus = match => match.hidden ? 0.35 : 0;
 
 export function matchReward(match) {
   const progress = Math.min(match.roundsPassed, match.bossRound) / match.bossRound;
-  return progress + (match.victory ? 1 + Math.min(match.lpLeft, 30) / 150 : 0) + hiddenBonus(match);
+  return progress + (match.victory ? 1 + Math.min(match.lpLeft, 30) / 300 : 0) + hiddenBonus(match);
 }
