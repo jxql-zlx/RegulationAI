@@ -142,10 +142,12 @@ function updateSpecialist(match, player, route) {
   const items = Object.values(data.raw.items).filter(item =>
     spec.itemBonds?.includes(item.giveBondId) && match.bondPlayable(item.giveBondId))
     .map(item => item.id);
+  const guest = player._regulationFixedDiy && player.diyBring?.[0];
+  if (guest && (build === 'stalwart-victoria' || (variant && match.round >= 12))) buy.unshift(guest);
   player._botSelf = { round: match.round, plan: {
     bonds: priorities.map((id, index) => ({ id, priority: Math.max(1, 5 - index) })),
     buy: [...new Set([...(variant && match.round >= 12 ? [logos] : []), ...buy])],
-    ...(variant ? { keep: [logos, ...(cross ? [cross, ...supports] : [])] } : {}),
+    ...(variant ? { keep: [logos, ...(guest ? [guest] : []), ...(cross ? [cross, ...supports] : [])] } : {}),
     economy: { level: lead ? data.maxShopLevel : level,
       holdLevel: Boolean(holdVisionShop),
       maxRefreshes: lead || teamVision || bridgeWithArchetto || tempo === 1 ? 8 : 6 },

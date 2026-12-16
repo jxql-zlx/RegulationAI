@@ -14,19 +14,13 @@ import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
 import { bountyDraftCards } from './choices.js';
 import { createRng, deriveSeed } from '../sim/rng.js';
 
-import { loadEncore, encoreSeat } from './alpha-encore.mjs'
+import { loadEncore, encoreSeat } from './alpha-encore.mjs';
+import { configureSeat } from './coop-roles.mjs';
 
-function setTrioRoster(match, player, build) {
+function setTrioRoster(match, player) {
   const limits = match.gd.diyBringLimits;
   if (!player.isBot || !limits) return;
   if (!Object.keys(player.diy ?? {}).length) player.synthesizeBotRoster(match._diyOff(), limits);
-  if (build === 'encore') {
-    const picks = Object.entries(player.diy ?? {});
-    if (picks.some(([, pick]) => pick.charId === wisadel)) {
-      player.setDiy(Object.fromEntries(picks.filter(([, pick]) => pick.charId !== wisadel)), { allowBot: true });
-    }
-    return;
-  }
   const slots = Object.keys(match.gd.raw.backups.diy.slots).filter(id => match.gd.raw.backups.diy.slots[id].tier === 5);
   const slot = slots.find(id => player.diy[id]?.charId === wisadel) ?? slots.find(id => player.diy[id]) ?? slots[0];
   if (slot) player.setDiy({ ...player.diy, [slot]: { charId: wisadel, skillIndex: 1 } }, { allowBot: true });
@@ -126,6 +120,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
     if (dachou) {
       player._regulationStack = (settings.get('stack') ?? process.env.REGULATION_STACK_POLICY) || (stackLane ? 'layers' : '');
       player._regulationCourtyardCore = settings.get('courtyard') ?? process.env.REGULATION_COURTYARD_CORE;
+      if (!match.isSolo && profileName.startsWith('dur-nar-courtyard') && !player._regulationCourtyardCore) player._regulationCourtyardCore = 'archetto';
       player._regulationCoopVision = !match.isSolo && player._regulationCourtyardCore === 'archetto';
       const level = Number(match.modeId.match(/^mode_single_(\d+)$/)?.[1]) || 20;
       const disabled = [...(match.disabledBonds || [])].sort();
@@ -142,6 +137,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
         const blocked = blockedRequirements(match, build, player._regulationCourtyardCore);
         if (blocked.length) {
           player._regulationBlocked = blocked;
+          configureSeat(match, player, null);
           return pickOtherBand(match, player);
         }
       }
@@ -158,8 +154,9 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       const band = selectOpening(match, player, route, botPickBand);
       if (openingBands(route).includes(band)) {
         player._regulationDeployCap = 8;
-        if (encoreSeat(alpha, match, player, build, band)) alphaSeats.add(player)
-        else if (build === 'encore' || build === 'morph-trio') setTrioRoster(match, player, build);
+        if (build === 'morph-trio') setTrioRoster(match, player);
+        else configureSeat(match, player, build);
+        if (encoreSeat(alpha, match, player, build, band)) alphaSeats.add(player);
       }
       return band;
     }

@@ -1,3 +1,4 @@
+import { carryLeakCost, guardPreview } from './coop-roles.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
 import { egirLayout, egirSubstitutes } from './egir-formation.mjs';
 import { fieldModel, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles, regulationPositionValue } from './bot.js';
@@ -153,18 +154,19 @@ export function applyFormationGoals(match, player, build) {
     const unit = data.chess(id);
     return coreCards.includes(base) || coreCards.includes(unit?.charId) ? 2 : 0;
   };
-  const layerFirst = (player._regulationCoopVision && cross && match.wave) || chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp);
+  const defend = guardPreview(player, match.wave);
+  const layerFirst = !defend && ((player._regulationCoopVision && cross && match.wave) || chooseLayerFirst(player._regulationStack, Boolean(match.wave), match.round, data.bossRound, player.lp));
   const centerBonds = cross ? data.chess(cross)?.bonds ?? [] : [];
   const previewBonds = cross ? crossBonds.filter(id => centerBonds.includes(id)) : available;
-  player._regulationPreviewLayerValue = layerFirst ? outcome => {
+  player._regulationPreviewLayerValue = defend ?? (layerFirst ? outcome => {
     if (player._regulationCoopVision && cross) {
       const gains = outcome.layerGains ?? {};
       const leaks = (outcome.leaked ?? []).filter(leak => leak && leak.counted !== false).length;
       const vision = Math.min(gains.visiShip ?? 0, Math.max(0, 100 - (player.layers.visiShip ?? 0)));
-      return (gains.preciShip ?? 0) * 3 + vision - leaks * (player.lp <= 10 ? 8 : 3);
+      return (gains.preciShip ?? 0) * 3 + vision - carryLeakCost(match, player, leaks);
     }
     return previewBonds.reduce((sum, id) => sum + (outcome.layerGains?.[id] ?? 0), 0);
-  } : null;
+  } : null);
   player._regulationLayerBonds = new Set([...available,
     ...(!trio && !mechOpening && supportEnabled && match.round + 3 < data.bossRound ? economyBonds.filter(id => match.bondPlayable(id)) : [])]);
   const support = supportEnabled && !mechOpening && !spec ? supportGoals(match, player, data, plan, supportBuild, memberships) : null;
@@ -665,7 +667,7 @@ export function* formationCandidates(match, player, chosen, baseline) {
   const weight = id => player._regulationLayerBonds?.has(id) ? 1 : 0;
   const normal = !!match.wave;
   const modes = normal ? (supportEnabled ? ['traits', 'wave', 'spread'] : ['traits', 'spread']) : ['leader', 'backline', 'spread'];
-  if (normal && player._regulationPreviewLayerValue) modes.unshift('stack');
+  if (normal && player._regulationRole !== 'guard' && player._regulationPreviewLayerValue) modes.unshift('stack');
   if (normal && player._regulationBuild === 'mech' && bonds.indomShip?.active &&
       units.filter(unit => unit.base === gravel).length >= 2) modes.unshift('feed');
   if (!normal && units.some(unit => unit.scopes &&

@@ -129,15 +129,26 @@ class SoloEnv(gym.Env):
         self.bridge.close()
 
 
+def coop_reward(state, agent):
+    # At most 0.52 for 13 perfect carry saves. The team result stays primary.
+    points = state.get("cover", {}).get(agent, {}).get("points", 0)
+    return terminal_reward(state) + 0.01 * points
+
+
 class CoopEnv(AECEnv):
     metadata = {"name": "regulation_coop_v1", "render_modes": [], "is_parallelizable": False}
 
-    def __init__(self, host="", version="", models=None, difficulty="FUNNY"):
+    def __init__(self, host="", version="", models=None, difficulty="FUNNY", encore_coop=False):
         super().__init__()
-        self.seats = seats_for(COOP_ROUTES, models)
+        if encore_coop:
+            self.seats = seats_for(COOP_ROUTES[:2], models) + [
+                {"profile": "quintus-egir"}, {"profile": "encore"}
+            ]
+        else:
+            self.seats = seats_for(COOP_ROUTES, models)
         self.bridge = Bridge(host, version)
         self.difficulty = difficulty
-        self.possible_agents = [f"seat_{index}" for index in range(len(self.seats))]
+        self.possible_agents = [f"seat_{index}" for index in range(3 if encore_coop else len(self.seats))]
         self.agents = []
         self.observations = {}
         self.np_random = np.random.default_rng()
@@ -192,7 +203,7 @@ class CoopEnv(AECEnv):
         if state["done"]:
             for agent in self.agents:
                 self.terminations[agent] = True
-                self.rewards[agent] = terminal_reward(state)
+                self.rewards[agent] = coop_reward(state, agent)
                 self.infos[agent] = dict(state)
             self._deads_step_first()
         else:

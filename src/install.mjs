@@ -57,18 +57,29 @@ export function registerStrategy(source) {
   return [importLine, ...coopImports, source.replace(registryTail, installedTail)].join(newline);
 }
 
+// Skip the host's random roster fill only for explicitly empty bot selections.
+export function registerFixedDiy(source) {
+  const anchor = '  _diyChoice(ps) {';
+  const guard = '    if (ps.isBot && ps._regulationFixedDiy && !Object.keys(ps.diy).length) return [];';
+  if (source.includes(guard)) return source;
+  if (source.split(anchor).length !== 2) throw new Error('Unsupported host DIY selection');
+  return source.replace(anchor, anchor + (source.includes('\r\n') ? '\r\n' : '\n') + guard);
+}
+
 export function installStrategy(host, rules) {
   verifyHost(host, rules);
   const match = join(host, 'server', 'match');
   const registry = join(match, 'botStrategies.js');
   const original = readFileSync(registry, 'utf8');
   const registered = registerStrategy(original);
-  for (const name of ['regulation-local.mjs', 'alpha-encore.mjs', 'alpha-placement.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
+  for (const name of ['regulation-local.mjs', 'alpha-encore.mjs', 'alpha-placement.mjs', 'coop-roles.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
     'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
     'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs', 'egir-formation.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }
+  const phases = join(match, 'match', 'phases.js');
+  installFile(phases, Buffer.from(registerFixedDiy(readFileSync(phases, 'utf8'))));
   const bot = join(match, 'bot.js');
   installFile(bot, Buffer.from(registerFormation(readFileSync(bot, 'utf8'))));
   const scout = join(host, 'tools', 'ai', 'mech-scout.mjs');

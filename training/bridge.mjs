@@ -1,3 +1,4 @@
+import { newCoverScores, scoreCover } from '../src/coop-roles.mjs';
 import { createInterface } from 'node:readline';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -65,16 +66,19 @@ class Episode {
       return new Episode(seed, 'coop', modeId, bots, false, traceLayers);
     }
     if (lineup) throw new Error('未知的合作阵容');
-    if (![1, 3].includes(seats?.length)) throw new Error('目前支持单席和三席');
+    const protect = seats?.length === 4 && seats[2]?.profile === 'quintus-egir' && seats[3]?.profile === 'encore';
+    if (!protect && ![1, 3].includes(seats?.length)) throw new Error('支持单席、三席或阿戈尔与复奏收尾的四席阵容');
     const mode = seats.length === 1 ? 'solo' : 'coop';
     const modeId = officialModeId(data.config, mode, mode === 'solo' ? `mode_single_${level}` : difficulty);
     if (!modeId) throw new Error('该版本没有请求的难度');
-    const bots = await Promise.all(seats.map(strategy));
+
+    const bots = await Promise.all(seats.map((seat, index) => protect && index === 2
+      ? getBotStrategy('regulation-egir') : strategy(seat)));
     const options = neural && { mode: neural, level, scoreLayers, build: seats[0].profile.replace(/-(lane|stack)$/, '') };
-    return new Episode(seed, mode, modeId, bots, neural ? neural === 'play' : controlled, null, options);
+    return new Episode(seed, mode, modeId, bots, neural ? neural === 'play' : controlled, null, options, protect);
   }
 
-  constructor(seed, mode, modeId, bots, controlled, traceLayers, neural) {
+  constructor(seed, mode, modeId, bots, controlled, traceLayers, neural, protect = false) {
     this.waiting = new Map();
     this.summary = null;
     this.scheduler = new VirtualScheduler();
@@ -86,6 +90,7 @@ class Episode {
       scheduler: this.scheduler, botStrategySeats: Object.fromEntries(bots.entries()),
       send: () => true, broadcast: () => {}, onEnd: summary => { this.summary = summary; },
     });
+    if (mode === 'coop') this.cover = newCoverScores(this.match.order);
     this.schedule = this.match.scheduleBotPrep.bind(this.match);
     if (neural) {
       this.encode = decisionEncoder(data, neural.build, neural.level);
@@ -97,6 +102,7 @@ class Episode {
     }
     if (controlled) {
       this.match.scheduleBotPrep = (player, offset) => {
+        if (protect && player.seat === 3) return this.schedule(player, offset);
         this.waiting.set(player.seat, { player, offset, remaining: decisionsPerSeat });
       };
     }
@@ -111,9 +117,17 @@ class Episode {
   advance() {
     for (let i = 0; i < 5_000_000; i++) {
       if (this.errors.length || this.match.errorCount) throw new Error(this.errors[0] ?? '模拟器内部错误');
-      if (this.snapshot && ['SETTLE', 'RESULT'].includes(this.match.phase)) {
+      if ((this.snapshot || this.cover) && ['SETTLE', 'RESULT'].includes(this.match.phase)) {
         const key = `${this.match.round}:${this.match.phase}`;
-        if (key !== this.lastSnapshot) { this.lastSnapshot = key; this.snapshot(); }
+        if (key !== this.lastSnapshot) {
+          this.lastSnapshot = key;
+          this.snapshot?.();
+          const m = this.match;
+          if (this.cover && m.uniteResultView && this.coverRound !== m.round && m.round < m.gd.bossRound) {
+            this.coverRound = m.round;
+            scoreCover(this.cover, m.order, m.uniteResultView);
+          }
+        }
       }
       if (this.summary) {
         const { victory, roundsPassed, reason } = this.summary;
@@ -123,6 +137,8 @@ class Episode {
           players: this.match.order.map(p => ({ seat: p.seat, pid: p.playerId, band: p.bandId, lp: p.lp,
             bandName: this.match.gd.band(p.bandId)?.name, build: p._regulationBuild ?? null,
             blocked: p._regulationBlocked ?? [],
+            role: p._regulationRole ?? null, cover: this.cover?.[p.playerId],
+            brought: (p.diyBring ?? []).map(id => p.diy[id]?.charId).filter(Boolean),
             layers: { ...p.layers } })),
           disabled: [...this.match.disabledBonds], roundLayers: summarizeRoundLayers(this.report),
         };
@@ -131,7 +147,7 @@ class Episode {
           funds: p.funds, layers: { ...p.layers }, build: p._regulationBuild, samples: this.samples };
         if (this.countLayers) metrics.targetLayers = this.countLayers(p.layers);
         this.match.dispose();
-        return { done: true, victory, roundsPassed, reason, ...metrics, ...(report && { report }) };
+        return { done: true, victory, roundsPassed, reason, ...metrics, ...(this.cover && { cover: this.cover }), ...(report && { report }) };
       }
       if (this.waiting.size) return this.view();
       if (!this.scheduler.runNext()) break;

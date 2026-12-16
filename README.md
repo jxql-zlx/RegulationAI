@@ -169,6 +169,14 @@ python -m training.evaluate_policy --checkpoint "$r/frozen/tiny-v2.pt" "$r/froze
 - 环境交互设计参考 [Alibaba ROLL](https://github.com/alibaba/ROLL) 的 [FrozenLake](https://github.com/alibaba/ROLL/blob/main/examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake.yaml) 和 [Sokoban](https://github.com/alibaba/ROLL/blob/main/examples/qwen2.5-vl-3B-agentic/agentic_val_sokoban.yaml) 示例。[Qwen3](https://github.com/QwenLM/Qwen3)、[Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) 和 [Transformers](https://github.com/huggingface/transformers) 是后续本地教师模型候选。本轮运行不依赖它们。
 - 本项目按 [GPLv3](LICENSE) 发布。复用第三方代码或权重时须另行遵守相应项目的许可证。
 
+## 四人绝境的三保一分工
+
+使用 `--encore-coop` 时，坚雷负责道中叠层和首领输出，维多利亚、阿戈尔与复奏负责守线和联防。前三席沿用本地策略，复奏使用下方列出的 AlphaArk 发布模型。自选仅限坚雷的六阶维什戴尔和维多利亚的五阶莫菲丝，两人都带三技能。阿戈尔和复奏不带自选。缺少目标或触发禁用时留空，不随机补人。
+
+道中按联防结算计分。至少一个漏怪席位免伤才记一次有效支援。维多利亚和阿戈尔各自参与一次有效支援得 2 分，复奏得 1 分。如果坚雷漏怪且免伤，该次分数翻倍。每个支援席位每回合最多计一次，首领战不计。三保一模式下，坚雷有存活的支援队友时降低一般漏怪的惩罚，保留可能致命的失血惩罚。
+
+联机报告的 `cover` 列出每席支援次数、有效支援次数、保护坚雷次数和分数。使用 `CoopEnv(encore_coop=True)` 时，前三席按每分 0.01 计入终局奖励，复奏由 AlphaArk 独立操作。默认三席入口不变。
+
 ## 复奏策略的训练来源
 
 复奏席位可选用 [Archettto 训练并发布的 AlphaArk v0.3.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0)。经济决策使用 `econ-v0.3.0`，站位使用同一版本包里的 `placement-v0.1.0` 和 `placement-scorer-v0.1.0`。作者用单人规程 20 的复奏对局训练经济模型，站位模型先模仿布局，再根据模拟战斗结果学习。训练方法见[经济模型](https://github.com/Archettto/alpha-ark/tree/393a6cae23bc9e83455260c50568ac8325348459/training/econ/full/attn)和[站位训练说明](https://github.com/Archettto/alpha-ark/blob/393a6cae23bc9e83455260c50568ac8325348459/training/train/gen/README.md)。
