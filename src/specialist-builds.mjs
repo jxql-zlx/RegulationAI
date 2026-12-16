@@ -1,6 +1,7 @@
 import { archetto, heyak } from './guide-training.mjs';
 
 export const coopStrategies = Object.freeze(['regulation-vision', 'regulation-victoria', 'regulation-raid', 'regulation-egir']);
+export const encoreCoopStrategies = Object.freeze(['regulation-vision', 'regulation-victoria', 'regulation-egir', 'regulation-local']);
 
 export const specialistBuilds = Object.freeze({
   'dur-nar-courtyard': {

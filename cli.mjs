@@ -8,7 +8,7 @@ import { chooseProfile, summarize } from './src/evaluate.mjs';
 import { installLayerTrace, installStrategy, layerBench, upstream, upstreamFolder, verifyHost, writeAtomically } from './src/install.mjs';
 import { summarizeRoundLayers } from './src/round-layers.mjs';
 import { profiles } from './src/regulation-policy.mjs';
-import { coopStrategies } from './src/specialist-builds.mjs';
+import { coopStrategies, encoreCoopStrategies } from './src/specialist-builds.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from './src/dachou-model.mjs';
 import { trainBuilds } from './src/train-builds.mjs';
 
@@ -28,7 +28,7 @@ const { positionals, values } = parseArgs({
     stall: { type: 'string' }, 'stall-mode': { type: 'string' }, help: { type: 'boolean' },
     'stack-lanes': { type: 'boolean' }, 'stack-policy': { type: 'boolean' }, 'hybrid-policy': { type: 'boolean' },
     'fixed-level': { type: 'boolean' },
-    'coop-lineup': { type: 'boolean' }, 'only-build': { type: 'string' }, 'courtyard-core': { type: 'string' },
+    'coop-lineup': { type: 'boolean' }, 'encore-coop': { type: 'boolean' }, 'only-build': { type: 'string' }, 'courtyard-core': { type: 'string' },
     'round-three-slot': { type: 'string' }, 'opening-bounty': { type: 'boolean' },
   },
 });
@@ -154,6 +154,9 @@ async function main() {
     if (command && !values.help) process.exitCode = 1;
     return;
   }
+  if (values['encore-coop'] && (command !== 'serve' || values['coop-lineup'] || values.profile && values.profile !== 'encore')) {
+    throw new Error('--encore-coop 只用于 serve，不能与 --coop-lineup 或其他打法混用');
+  }
   if (values['coop-lineup'] && command !== 'serve') throw new Error('--coop-lineup 只支持 serve。');
   if (values['courtyard-core'] && !['archetto', 'heyak'].includes(values['courtyard-core'])) {
     throw new Error('--courtyard-core 必须为 archetto 或 heyak。');
@@ -169,12 +172,13 @@ async function main() {
   if (command === 'serve') {
     if (!existsSync(join(host, 'public', 'index.html'))) throw new Error('网页需要完整的模拟器源码或整合包。');
     const port = integer('port', 3000, 1, 65535);
-    const profile = getProfile();
+    const lineup = values['encore-coop'] ? encoreCoopStrategies : values['coop-lineup'] ? coopStrategies : null;
+    const profile = values['encore-coop'] ? 'encore' : getProfile();
     if (values['courtyard-core'] && !profile.startsWith('dur-nar-courtyard')) {
       throw new Error('--courtyard-core 需要坚雷四合院策略。');
     }
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), SP_BOT_STRATEGY: bot,
-      SP_BOT_STRATEGY_SEATS: values['coop-lineup'] ? coopStrategies.map((id, seat) => `${seat}:${id}`).join(',') : '',
+      SP_BOT_STRATEGY_SEATS: lineup ? lineup.map((id, seat) => `${seat}:${id}`).join(',') : '',
       SP_VERSIONS: regulationVersion, SP_VERSION_DEFAULT: regulationVersion,
       REGULATION_AI_PROFILE: profile, REGULATION_AI_TRACE: '', REGULATION_DACHOU_OPENINGS: '', REGULATION_DACHOU_MODEL: modelPath(profile),
       REGULATION_COURTYARD_CORE: values['courtyard-core'] ?? '', REGULATION_STACK_POLICY: values['stack-policy'] ? 'layers' : values['hybrid-policy'] ? 'hybrid' : '' };

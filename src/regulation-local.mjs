@@ -14,6 +14,8 @@ import { cannotHitWithMech, mechOpening } from './mech-opening.mjs';
 import { bountyDraftCards } from './choices.js';
 import { createRng, deriveSeed } from '../sim/rng.js';
 
+import { loadEncore, encoreSeat } from './alpha-encore.mjs'
+
 function setTrioRoster(match, player, build) {
   const limits = match.gd.diyBringLimits;
   if (!player.isBot || !limits) return;
@@ -51,7 +53,10 @@ const model = lane ? saved?.model : saved;
 if (needsModel(profileName) && (!validModel(model, lane?.length) || (lane && saved.profile !== profileName))) {
   throw new Error('Invalid Regulation model checkpoint');
 }
-const routeByPlayer = new WeakMap();
+const routeByPlayer = new WeakMap()
+const alpha = await loadEncore(profileName)
+const alphaSeats = new WeakSet()
+const usesAlpha = player => alphaSeats.has(player) && player.bandId === 'band_bonus';
 const openingDir = process.env.REGULATION_DACHOU_OPENINGS;
 
 function mainBond(data, player) {
@@ -153,7 +158,8 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       const band = selectOpening(match, player, route, botPickBand);
       if (openingBands(route).includes(band)) {
         player._regulationDeployCap = 8;
-        if (build === 'encore' || build === 'morph-trio') setTrioRoster(match, player, build);
+        if (encoreSeat(alpha, match, player, build, band)) alphaSeats.add(player)
+        else if (build === 'encore' || build === 'morph-trio') setTrioRoster(match, player, build);
       }
       return band;
     }
@@ -165,6 +171,10 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
       (mech.eligible ? botPickBand(match, player) : pickOtherBand(match, player));
   },
   pickCard(match, player, cards, available) {
+    if (usesAlpha(player)) {
+      try { return alpha.strategy.pickCard(match, player, cards, available) }
+      catch (error) { console.error('[AlphaArk] Local card choice:', error.message) }
+    }
     if (match.round !== 3 || !match.isSolo) return base.pickCard(match, player, cards, available);
     const bounties = available.filter(index => cards[index]?.kind === 'bounty');
     const override = Number(process.env.REGULATION_ROUND_THREE_SLOT || '-1');
@@ -194,7 +204,17 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
   },
   *prepBegin(match, player, options) {
     openingBountyProbe(match, player);
-    openRoundTrace(match, player);
+    openRoundTrace(match, player)
+    if (usesAlpha(player)) {
+      try { return yield* alpha.strategy.prepBegin(match, player, options) }
+      catch (error) {
+        console.error('[AlphaArk] Prep interrupted:', error.message)
+        // No second shopping pass after the net has already acted.
+        if (alpha.stateOf(player).prep?.acts) return null
+        alphaSeats.delete(player)
+        delete player._regulationAlpha
+      }
+    };
     if (usesDachou(player)) return yield* startDachou(match, player, options, routeByPlayer.get(player));
     if (!supportedRules.has((player.gd || match.gd).config.version?.id) || !usesCustomShopping(match)) {
       return yield* base.prepBegin(match, player, options);
@@ -207,6 +227,7 @@ export const REGULATION_LOCAL_AI = defineBotStrategy({
   *prepEnd(match, player, job) {
     const active = supportedRules.has((player.gd || match.gd).config.version?.id) && usesCustomShopping(match) ? prep : base;
     try {
+      if (usesAlpha(player)) return yield* alpha.strategy.prepEnd(match, player, job)
       if (usesDachou(player)) return yield* endDachou(match, player, job);
       return yield* active.prepEnd(match, player, job);
     } finally {

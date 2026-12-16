@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { installLayerTrace, installStrategy, upstreamFolder, verifyHost } from '../src/install.mjs';
 import { profiles } from '../src/regulation-policy.mjs';
 import { decisionEncoder, layerCounter, observeExpert } from './decisions.mjs';
-import { coopStrategies } from '../src/specialist-builds.mjs';
+import { coopStrategies, encoreCoopStrategies } from '../src/specialist-builds.mjs';
 import { summarizeRoundLayers } from '../src/round-layers.mjs';
 import { archivedProfile, dachouProfiles, needsModel } from '../src/dachou-model.mjs';
 
@@ -45,16 +45,19 @@ async function strategy({ profile, model, reserve }) {
 }
 
 class Episode {
-  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = 3, neural, scoreLayers = false }) {
+  static async create({ seed, level = 1, difficulty = 'FUNNY', seats, controlled = true, lineup, seatCount = lineup === 'encore-coop' ? 4 : 3, neural, scoreLayers = false }) {
     if (!Number.isSafeInteger(seed) || seed <= 0 || seed > 0x7fffffff || (seed >= 200000 && seed <= 200019)) {
       throw new Error('无效种子，200000–200019 保留给最终独立评估');
     }
     if (neural && (seats?.length !== 1 || lineup || !['collect', 'play', 'baseline'].includes(neural))) {
       throw new Error('专项训练需要单人模式及有效的运行方式');
     }
-    if (lineup === 'vision-coop') {
+    if (lineup === 'encore-coop' && seatCount !== 4) throw new Error('encore-coop 需要四席');
+    if (lineup === 'vision-coop' || lineup === 'encore-coop') {
       if (![3, 4].includes(seatCount)) throw new Error('预设联机支持三席或四席');
-      const bots = coopStrategies.slice(0, seatCount).map(id => getBotStrategy(id));
+      const bots = lineup === 'encore-coop'
+        ? [...encoreCoopStrategies.slice(0, 3).map(id => getBotStrategy(id)), await strategy({ profile: 'encore' })]
+        : coopStrategies.slice(0, seatCount).map(id => getBotStrategy(id));
       const modeId = officialModeId(data.config, 'coop', difficulty);
       if (!modeId) throw new Error('该版本没有请求的合作难度');
       installLayerTrace(host);
