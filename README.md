@@ -181,12 +181,12 @@ python -m training.evaluate_policy --checkpoint "$r/frozen/tiny-v2.pt" "$r/froze
 
 复奏席位可选用 [Archettto 训练并发布的 AlphaArk v0.3.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0)。经济决策使用 `econ-v0.3.0`，站位使用同一版本包里的 `placement-v0.1.0` 和 `placement-scorer-v0.1.0`。作者用单人规程 20 的复奏对局训练经济模型，站位模型先模仿布局，再根据模拟战斗结果学习。训练方法见[经济模型](https://github.com/Archettto/alpha-ark/tree/393a6cae23bc9e83455260c50568ac8325348459/training/econ/full/attn)和[站位训练说明](https://github.com/Archettto/alpha-ark/blob/393a6cae23bc9e83455260c50568ac8325348459/training/train/gen/README.md)。
 
-本项目适配了作者的[网页模拟器玩家接口](https://github.com/Archettto/alpha-ark/blob/393a6cae23bc9e83455260c50568ac8325348459/training/demo/upeval_ai.mjs)，直接使用发布权重做本地推理。复奏 AI 负责选牌、商店操作、上阵和站位。禁用检查、指挥官选择、自选池、共享牌库和联防结算沿用本地模拟器。上游 Rust 训练环境的单人通过率不能用来估算四人绝境胜率。
+本项目使用 [AlphaArk 源码 832e8b46](https://github.com/Archettto/alpha-ark/commit/832e8b46e581e0ad26911746934d6c0d6ba3df75)，通过作者的[网页模拟器玩家接口](https://github.com/Archettto/alpha-ark/blob/832e8b46e581e0ad26911746934d6c0d6ba3df75/training/demo/upeval_ai.mjs)在本地运行已发布的权重。复奏在整备区已满时不会再尝试买第三张牌合成，也不会给精锐干员用博士投影。复奏 AI 负责选牌、商店操作、上阵和站位。禁用检查、指挥官选择、自选池、共享牌库和联防结算沿用本地模拟器。上游 Rust 引擎新增的四人模式仅支持终极模拟（`mode_multi_abyss`）。四人绝境（`mode_multi_hard`）仍在本地模拟器中运行。
 
-完成 `node cli.mjs setup` 后，用已安装 PyTorch 和 NumPy 的 Python 执行一次 `python src/install-alpha.py`。安装器校验固定版本的源码和四个模型文件，保存在本地 `runtime/alpha-ark-v0.3.0/`。使用其他模拟器目录时，安装和启动都传入相同的 `--host` 路径。
+完成 `node cli.mjs setup` 后，用已安装 PyTorch 和 NumPy 的 Python 执行一次 `python src/install-alpha.py`。已有 v0.3.0 安装也可用同一命令升级。安装器校验源码和四个模型文件，复用校验通过的本地权重，将新版单独装入 `runtime/alpha-ark-v0.3.0-832e8b46/`，保留原目录。重启模拟器服务后生效。使用其他模拟器目录时，安装和启动都传入相同的 `--host` 路径。
 
 - `node cli.mjs serve --profile encore` 为复奏 AI 启用已安装的模型。模型只适用于规程 V3_1_1。
 - `node cli.mjs serve --encore-coop` 按坚雷四合院、坚守维多利亚、昆图斯阿戈尔、复奏的顺序分配四个 AI 席位。整备接口也可指定 `lineup` 为 `encore-coop`。原有 `--coop-lineup` 保持不变。
 - 未安装模型、启动校验失败或设置环境变量 `REGULATION_ALPHA_ENCORE=0` 时，复奏沿用本项目的原策略。站位服务不可用时保留本轮基础站位。
 
-[AlphaArk 的许可说明](https://github.com/Archettto/alpha-ark/blob/393a6cae23bc9e83455260c50568ac8325348459/NOTICE.md)将代码列为 GPL-3.0-or-later，模型权重和评估报告列为 CC BY-NC 4.0。游戏素材和数据的权利归原权利人。本仓库只提供接入程序和说明，不分发上游权重或游戏数据。
+[AlphaArk 的许可说明](https://github.com/Archettto/alpha-ark/blob/832e8b46e581e0ad26911746934d6c0d6ba3df75/NOTICE.md)将代码列为 GPL-3.0-or-later，模型权重和评估报告列为 CC BY-NC 4.0。游戏素材和数据的权利归原权利人。本仓库只提供接入程序和说明，不分发上游权重或游戏数据。

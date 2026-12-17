@@ -7,7 +7,12 @@ import { Worker } from 'node:worker_threads'
 const version = 'act3autochess@V3_1_1'
 const tag = 'v0.3.0'
 const host = fileURLToPath(new URL('../../', import.meta.url))
-const root = resolve(host, '..', 'alpha-ark-' + tag)
+const revision = '832e8b46e581e0ad26911746934d6c0d6ba3df75'
+const legacyRevision = '393a6cae23bc9e83455260c50568ac8325348459'
+const legacyRoot = resolve(host, '..', 'alpha-ark-' + tag)
+const updatedRoot = legacyRoot + '-' + revision.slice(0, 8)
+// Existing checkouts keep working until the user runs the updated installer.
+const root = existsSync(join(updatedRoot, 'local.json')) ? updatedRoot : legacyRoot
 const marker = join(root, 'local.json')
 let cached
 
@@ -49,7 +54,9 @@ export function placementClient(config) {
 
 async function load() {
   const config = JSON.parse(readFileSync(marker, 'utf8'))
-  if (config.version !== tag || resolve(config.host) !== resolve(host) || !existsSync(config.python))
+  const expectedRevision = root === updatedRoot ? revision : legacyRevision
+  if (config.source !== expectedRevision || config.version !== tag ||
+      resolve(config.host) !== resolve(host) || !existsSync(config.python))
     throw new Error('Unexpected host, release or Python runtime')
   for (const [name, expected] of Object.entries(config.sha256)) {
     const bytes = readFileSync(join(root, 'models', name))
@@ -64,7 +71,7 @@ async function load() {
     net: join(root, 'models/econ-' + tag), genPorts: [1], genMode: 'a', genK: 16,
     place: client.place, autosell: false
   } })
-  return { ...ai, stop: client.stop }
+  return { ...ai, source: config.source, stop: client.stop }
 }
 
 export async function loadEncore(profile) {

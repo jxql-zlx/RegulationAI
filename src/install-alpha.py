@@ -12,11 +12,11 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMIT = "393a6cae23bc9e83455260c50568ac8325348459"
+COMMIT = "832e8b46e581e0ad26911746934d6c0d6ba3df75"
 TAG = "v0.3.0"
 PROJECT = "Archettto/alpha-ark"
 VERSION = "act3autochess@V3_1_1"
-ARCHIVE = "5fea693a52d6cf4b667183fbed45ed227030b3071c5d75cd0dbb31263f969b8f"
+ARCHIVE = "2f6f8092734a810ca501490b37a2b08d1420f7af2c9432d6ddb63468e418ef94"
 WEIGHTS = {
     "econ-v0.3.0": "ada427681431824c859ba67b968232b29745b1d8f49114aec7ba2be34098b131",
     "econ-v0.3.0.json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
@@ -39,7 +39,9 @@ def acquire(name, digest, url, cache, dest):
 def adapt(base, host, target):
     # Keep the AlphaArk feature flags private to the local copy. Other seats use
     # the host's rules, RNG, core group and DIY roster selection.
-    env = dict(ECON_VERSION=VERSION, SP_REPO=str(host), ECON_MORPHFEAT="1",
+    # The release Encore net has no command action row. Don't inherit another
+    # strategy's experimental action space from the parent shell.
+    env = dict(ECON_VERSION=VERSION, SP_REPO=str(host), ECON_MORPHFEAT="1", ECON_CMD_CAND="0",
                ECON_DIY_POOL=str(target / "data/pool/diy_pool.json"), ECON_DIY_TIERS="5",
                ECON_OFFER_FEAT="1", ECON_MERGE_FEAT="1", ECON_NO_ITEM_SELL="1",
                ECON_OFFER_WAIT="1", SH_ITEM_ROW="1", SH_MAP_FEAT="1", ECON_ITEM_DESTROY="0")
@@ -90,7 +92,10 @@ def install(host, cache):
     if not all(importlib.util.find_spec(m) for m in ("torch", "numpy")):
         raise SystemExit("Use a Python environment with PyTorch and NumPy.")
     parent = host.parent
-    target = parent / ("alpha-ark-" + TAG)
+    # Source updates can share a release. Stage separately to keep the old
+    # installation intact and publish the new snapshot only after validation.
+    previous = parent / ("alpha-ark-" + TAG)
+    target = parent / f"alpha-ark-{TAG}-{COMMIT[:8]}"
     config = dict(source=COMMIT, version=TAG, host=str(host), python=sys.executable, sha256=WEIGHTS)
     if target.exists():
         marker = target / "local.json"
@@ -107,13 +112,20 @@ def install(host, cache):
         archive = staging / "alpha.zip"
         acquire("alpha.zip", ARCHIVE, f"https://codeload.github.com/{PROJECT}/zip/{COMMIT}", cache, archive)
         with zipfile.ZipFile(archive) as z:
+            if z.comment != COMMIT.encode("ascii"):
+                raise ValueError("Unexpected AlphaArk source revision")
             z.extractall(staging)
         base = staging / ("alpha-ark-" + COMMIT)
         models = base / "models"
         models.mkdir(exist_ok=True)
         for name, digest in WEIGHTS.items():
+            local = previous / "models" / name
+            source = cache
+            if not (cache and (cache / name).is_file()) and local.is_file():
+                if hashlib.sha256(local.read_bytes()).hexdigest() == digest:
+                    source = local.parent
             acquire(name, digest, f"https://github.com/{PROJECT}/releases/download/{TAG}/{name}",
-                    cache, models / name)
+                    source, models / name)
         adapt(base, host, target)
         (base / "local.json").write_text(json.dumps(config, indent=2), encoding="utf8")
         base.rename(target)

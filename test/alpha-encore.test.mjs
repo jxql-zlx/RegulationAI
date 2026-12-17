@@ -40,6 +40,43 @@ function drain(steps) {
   assert.fail('Prep exceeded the step budget')
 }
 
+// Use the other empty seats after checking isolation. Exercise candidate
+// legality without advancing the match or applying any proposed actions.
+async function checkCandidates(ai, match, data) {
+  const candidates = await import(new URL('../training/econ/full/cands.mjs', pathToFileURL(ai.net)))
+  const actions = p => candidates.enumerate(match, p, candidates.context(match, p), 'econ', {
+    frozeThisPrep: false, fielded: new Set(), benched: new Set(), linked: new Set()
+  }).map(c => c.act)
+  const [full, equipment] = match.order.slice(1, 3)
+  for (const p of [full, equipment]) {
+    p.bandId = 'band_bonus'
+    p.lp = 21
+    p.funds = 31
+    p.shop.level = 4
+    p.rollShop()
+  }
+  const gd = match.gd
+  const pair = full.shop.slots.find(s => s?.kind === 'chess' && !gd.isGolden(s.id)).id
+  full.acquireChess(pair, { silent: true })
+  full.acquireChess(pair, { silent: true })
+  for (const id of Object.keys(data.chess)) {
+    if (full.handSlot('chess') < 0) break
+    if (gd.isGolden(id) || gd.chess(id)?.isDiy || gd.baseIdOf(id) === gd.baseIdOf(pair)) continue
+    full.acquireChess(id, { silent: true })
+  }
+  assert.ok(full.handSlot('chess') < 0 && full.completesChessMerge(pair))
+  assert.ok(!actions(full).some(a => a.kind === 'buy' && full.shop.slots[a.idx]?.kind === 'chess'))
+
+  const normal = equipment.acquireChess(pair, { silent: true })
+  const elite = equipment.acquireChess(gd.goldenIdOf(pair), { silent: true })
+  for (const id of ['chess_item_5_04_e_a', 'chess_item_5_04_e_b']) {
+    const item = equipment.acquireItem(id, { silent: true, requirePool: false })
+    const choices = actions(equipment).filter(a => a.kind === 'equip' && a.item === item.uid)
+    assert.ok(choices.some(a => a.target === normal.uid))
+    assert.ok(!choices.some(a => a.target === elite.uid))
+  }
+}
+
 // Optional integration test. No start(), running scheduler, battles or training.
 test('static four-seat prep exercises the downloaded economy, placement and scorer',
   { skip: process.env.REGULATION_TEST_ALPHA !== '1' }, async () => {
@@ -105,7 +142,10 @@ test('static four-seat prep exercises the downloaded economy, placement and scor
       bot.pickBand(banned, match.order[0])
       assert.ok(match.order[0]._regulationBlocked.includes('skillfulShip'))
       assert.equal(match.order[0]._regulationAlpha, undefined)
+      assert.equal(ai.source, '832e8b46e581e0ad26911746934d6c0d6ba3df75')
+      await checkCandidates(ai, match, data)
     } finally {
       ai.stop()
+      match.dispose()
     }
   })
