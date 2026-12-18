@@ -74,7 +74,7 @@ export function installStrategy(host, rules) {
   const registered = registerStrategy(original);
   for (const name of ['regulation-local.mjs', 'alpha-encore.mjs', 'alpha-placement.mjs', 'coop-roles.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
     'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
-    'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs', 'egir-formation.mjs']) {
+    'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs', 'egir-formation.mjs', 'victoria.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }
@@ -121,6 +121,15 @@ export function registerFormation(source) {
   ];
   const previousPlans = [...proposals, rehearsal].join(newline);
   const patches = [
+    ['export function itemTarget(m, ps, item, ctx = context(m, ps), usePlan = true) {', [
+      'export function itemTarget(m, ps, item, ctx = context(m, ps), usePlan = true) {',
+      '  const regulationTarget = ps._regulationItemTarget?.(item);',
+      '  if (regulationTarget !== undefined) return regulationTarget;',
+    ].join(newline)],
+    ['function pagerCarrier(m, ps, h) {', [
+      'function pagerCarrier(m, ps, h) {',
+      '  if (ps._regulationPager) return ps._regulationPager();',
+    ].join(newline)],
     [/  const all = ps\.allChess\(\);(?=\r?\n  const cap = Math\.min\(ps\.deployCap, all\.length\);)/,
       '  const all = ps._regulationLineupPool?.(ps.allChess()) ?? ps.allChess();'],
     ['const main = planMain(m, ps) ?? bandMain(m, ps);',

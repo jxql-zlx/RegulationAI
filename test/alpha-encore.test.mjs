@@ -79,7 +79,7 @@ async function checkCandidates(ai, match, data) {
 
 // Optional integration test. No start(), running scheduler, battles or training.
 test('static four-seat prep exercises the downloaded economy, placement and scorer',
-  { skip: process.env.REGULATION_TEST_ALPHA !== '1' }, async () => {
+  { skip: process.env.REGULATION_TEST_ALPHA !== '1' || process.env.REGULATION_ALPHA_ENCORE !== '1' }, async () => {
     const host = resolve(process.env.REGULATION_TEST_HOST || 'runtime/Stronghold-Protocol-0.4.2')
     const get = name => import(pathToFileURL(resolve(host, name)).href)
     const { getVersionData } = await get('server/data.js')

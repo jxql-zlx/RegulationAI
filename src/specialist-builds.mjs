@@ -14,7 +14,7 @@ export const specialistBuilds = Object.freeze({
     schedule: [2, 4, 6, 9, 13],
   },
   'stalwart-victoria': {
-    bands: ['band_victoria', 'band_harold'],
+    bands: ['band_jesica', 'band_harold'],
     requiredBonds: ['victoriaShip', 'steadShip'],
     requiredUnits: ['chess_char_4_14_a'],
     bonds: { victoriaShip: [6, 130], steadShip: [3, 74], arcaneShip: [2, 29] },

@@ -75,7 +75,7 @@ async function load() {
 }
 
 export async function loadEncore(profile) {
-  if (!/^encore(?:-|$)/.test(profile) || process.env.REGULATION_ALPHA_ENCORE === '0' || !existsSync(marker))
+  if (!/^encore(?:-|$)/.test(profile) || process.env.REGULATION_ALPHA_ENCORE !== '1' || !existsSync(marker))
     return null
   cached ??= load().catch(error => {
     console.error('[AlphaArk] Using local Encore:', error.message)

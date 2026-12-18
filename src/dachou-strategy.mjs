@@ -1,4 +1,5 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, equipItems } from './bot.js';
+import { distributeVictoriaGear, faceJessica, useVictoriaPager } from './victoria.mjs';
 import { applyFormationGoals, constrainCourtyardPlans, formationCandidates } from './build-formations.mjs';
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
 import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, logos, mirrorwright, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
@@ -336,6 +337,7 @@ function buyConversionSource(match, player) {
 
 function* phoneLoop(match, player, options) {
   const buyAndEquip = () => {
+    if (player._regulationBuild === 'stalwart-victoria') useVictoriaPager(player);
     if (player.bandId === mechBand) buyTargetGear(match, player);
     else buyConversionSource(match, player);
     equipGuidePair(match, player);
@@ -377,6 +379,7 @@ function equipCourtyardFinisher(match, player) {
 
 const prep = createBotPrepSteps({
   equipItems(match, player) {
+    if (player._regulationBuild === 'stalwart-victoria') distributeVictoriaGear(match, player);
     equipCourtyardFinisher(match, player);
     equipItems(match, player);
     if (player._regulationBuild === 'dur-nar-courtyard') {
@@ -391,6 +394,10 @@ const prep = createBotPrepSteps({
   },
   buyLoopSteps: phoneLoop,
   ready(player) {
+    if (player._regulationBuild === 'stalwart-victoria') {
+      distributeVictoriaGear(player.m, player);
+      faceJessica(player);
+    }
     equipCourtyardFinisher(player.m, player);
     if (player._regulationCourtyardCenter) markCourtyardCarry(player.m, player);
     return readyWithGravelInFront(player);
@@ -428,6 +435,7 @@ export function* startDachou(match, player, options, route) {
     plan.keep = [mirrorwright, ...(plan.keep ?? [])];
   }
   if (revised) applyFormationGoals(match, player, build);
+  if (build === 'stalwart-victoria' && revised) useVictoriaPager(player);
   const earlyUpgrade = player._regulationCourtyardCenter && match.round >= 3 && match.round <= 8 &&
     player.shop.level < Math.min(4, player._botSelf.plan.economy.level) &&
     player.lp >= 13 && player.allChess().filter(piece => data.baseIdOf(piece.id) !== mirrorwright).length >=

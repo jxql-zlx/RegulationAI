@@ -1,4 +1,5 @@
 import { carryLeakCost, guardPreview } from './coop-roles.mjs';
+import { pagerTarget, seekHammer, victoriaPriority, victoriaTarget } from './victoria.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
 import { egirLayout, egirSubstitutes } from './egir-formation.mjs';
 import { fieldModel, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles, regulationPositionValue } from './bot.js';
@@ -100,7 +101,11 @@ export function applyFormationGoals(match, player, build) {
     if (base === cloud || (trio && base === silverash)) bonds.push('skillfulShip');
     return [...new Set(bonds)].filter(id => available.includes(id));
   }
+  const victoria = build === 'stalwart-victoria';
+  player._regulationPager = victoria ? () => pagerTarget(player) : null;
+  player._regulationItemTarget = victoria ? item => victoriaTarget(match, player, item) : null;
   player._regulationWantsCopy = id => {
+    if (victoria && seekHammer(player, id)) return true;
     if (!developing) return false;
     const base = data.baseIdOf(id);
     const copies = player.allChess().filter(piece => data.baseIdOf(piece.id) === base);
@@ -112,6 +117,8 @@ export function applyFormationGoals(match, player, build) {
     return useful && copies.length < 2;
   };
   player._regulationCorePriority = id => {
+    const prefer = victoria && victoriaPriority(player, id);
+    if (prefer) return prefer;
     const base = data.baseIdOf(id);
     if (mechOpening && base === cloud && !player.allChess().some(piece => data.baseIdOf(piece.id) === cloud)) return 9;
     if (build === 'shapeshifter' && base === czerny && available.includes('lethaniaShip') &&
