@@ -92,6 +92,15 @@ test('four static seats restrict custom stock and use local Encore by default',
       assert.equal(p.diyStock.entries.size, i < 2 ? 1 : 0);
       assert.deepEqual(p.diyBring.map(id => p.diy[id].charId),
         [['char_1035_wisdel'], ['char_4152_morphs'], [], []][i]);
+      assert.deepEqual(p.diyBring.map(id => p.diy[id].skillIndex), [[1], [2], [], []][i]);
+      if (i === 0) {
+        assert.equal(p.diy[p.diyBring[0]].uniEquipId, 'uniequip_002_wisdel');
+        for (const [form, extra] of [['a', 0], ['b', 1]]) {
+          const unit = p.gd.chess('chess_char_6_diy1_' + form);
+          assert.equal(unit.skill.skillId, 'skchr_wisdel_2');
+          assert.equal(unit.trait.bb['attack@enable_third_attack'], extra);
+        }
+      }
       if (i === 1) assert.equal(p.bandId, 'band_jesica');
       assert.equal(Boolean(p._regulationAlpha), i === 3 && process.env.REGULATION_ALPHA_ENCORE === '1');
       p.lp = 15;

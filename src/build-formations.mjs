@@ -1,9 +1,11 @@
 import { carryLeakCost, guardPreview } from './coop-roles.mjs';
+import { carryMode } from './coop-review.mjs';
+import { terrainCells, terrainValue } from './terrain.mjs';
 import { pagerTarget, seekHammer, victoriaPriority, victoriaTarget } from './victoria.mjs';
 import { specialistBuilds } from './specialist-builds.mjs';
 import { egirLayout, egirSubstitutes } from './egir-formation.mjs';
 import { fieldModel, LayoutPlan, PLAN_DIRS, rangeRec, rangeTiles, regulationPositionValue } from './bot.js';
-import { basePositionClass, canPlace, legalTiles, parseKey, placeClass, tileKey } from './board.js';
+import { basePositionClass, canPlace, fieldTile, legalTiles, parseKey, placeClass, tileKey } from './board.js';
 import { computeBonds, pieceBonds } from './bondsMeta.js';
 import { checkLoadout } from '../../shared/protocol.js';
 import { buildTargets, chooseLayerFirst, duplicateMechBonus, indomRedeployChance, isStraightAhead, isTrio, leaderAttackPlacement, lineupBonus, mechCore, mechCoreLineupBonus, scopeDistance, skillfulCovers } from './formation-rules.mjs';
@@ -102,6 +104,10 @@ export function applyFormationGoals(match, player, build) {
     return [...new Set(bonds)].filter(id => available.includes(id));
   }
   const victoria = build === 'stalwart-victoria';
+  const defendCarry = carryMode(match, player) === 'defend';
+  const blockers = defendCarry ? ['chess_char_1_06_a', 'chess_char_2_03_a', 'chess_char_2_12_a']
+    .filter(id => data.chess(id) && !match.chessExcluded(data.chess(id))) : [];
+  const lacksTank = units => !units.some(p => data.chess(p.id)?.profession === 'TANK');
   player._regulationPager = victoria ? () => pagerTarget(player) : null;
   player._regulationItemTarget = victoria ? item => victoriaTarget(match, player, item) : null;
   player._regulationWantsCopy = id => {
@@ -117,6 +123,7 @@ export function applyFormationGoals(match, player, build) {
     return useful && copies.length < 2;
   };
   player._regulationCorePriority = id => {
+    if (defendCarry && blockers.includes(data.baseIdOf(id)) && lacksTank(player.allChess())) return 8;
     const prefer = victoria && victoriaPriority(player, id);
     if (prefer) return prefer;
     const base = data.baseIdOf(id);
@@ -244,7 +251,8 @@ export function applyFormationGoals(match, player, build) {
       Math.min(1, units.filter(piece => data.baseIdOf(piece.id) === mirrorwright && !data.isGolden(piece.id)).length) *
         (bonds.visiShip?.active ? 18 : 10) : 0;
     const finisher = player._regulationCourtyardFinal && ids.includes(logos) ? 150 : 0;
-    return lineupBonus(build, active, ranged, ids.includes(iron)) + egirBonus + precisionBonus +
+    const defense = defendCarry && !lacksTank(units) ? 18 : 0;
+    return defense + lineupBonus(build, active, ranged, ids.includes(iron)) + egirBonus + precisionBonus +
       finisher + mirrorTransition + crossBonus + courtyardCore + producers + earlyLethi + repeaters * (layerFirst ? 25 : 13) + lethiCopies * 38 + specialists + ewStrength + completedTrio + tempo +
       (build === 'mech' ? mechCoreLineupBonus(ids, active) : 0) +
       (mechDeveloping ? duplicateMechBonus(ids, active) : 0) +
@@ -284,7 +292,8 @@ export function applyFormationGoals(match, player, build) {
     Object.keys(transitionCards).filter(id => data.chess(id)?.tier <= player.shop.level &&
       !owned.some(piece => data.baseIdOf(piece.id) === id) && transitionValue(id, owned) > 0)
       .sort((a, b) => transitionValue(b, owned) - transitionValue(a, owned)).slice(0, 4) : [];
-  if (!player._regulationCoopVision || !cross || player.lp < 12) {
+  if (defendCarry && lacksTank(owned)) plan.buy = [...new Set([...plan.buy, ...blockers])];
+  if (!player._regulationCoopVision || !cross || player.lp < 12 || defendCarry) {
     plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts, ...(support?.extra ?? []), ...targets])].slice(0, 24);
   } else if (match.modeId === 'mode_multi_hard') {
     plan.buy = [...new Set([...plan.buy, ...bridges, ...gifts])];
@@ -551,6 +560,8 @@ function placementScore(units, plan, paths, leader, body, mode, bonds, pressure,
     const power = it === mech ? 2.4 : it.ranged ? 1.3 : 1;
     const touches = paths.reduce((n, tile) => n + (covered.has(tile) ? 1 : 0), 0);
     const medical = it.rec.profession === 'MEDIC';
+    if (it.terrain) value += terrainValue(it.terrain.get(it.tile), it, plan.dirOf(it.uid), it.early,
+      others.some(unit => unit.rec.profession === 'MEDIC' && unit.cover?.has(it.tile)));
     const healing = medical || (bonds.docShip?.active && it.bonds.includes('docShip'));
     if (healing) value += others.filter(unit => covered.has(unit.tile)).length * 5;
     if (!medical) {
@@ -651,6 +662,9 @@ export function* formationCandidates(match, player, chosen, baseline) {
   const hand = player.hand.filter(p => p && !active.includes(p));
   const bonds = computeBonds(data, { m: match, board, hand, layers: player.layers, bondCountBonus: player.bondCountBonus });
   if (active.length < 2) return [];
+  const terrain = !match.isSolo && player._regulationRole
+    ? terrainCells(match.stage, map, match.deployFieldOf(player), fieldTile, player.deviceOverrides, model.routes)
+    : null;
   const units = active.map(piece => {
     const base = data.baseIdOf(piece.id);
     const record = data.chess(piece.id);
@@ -661,7 +675,7 @@ export function* formationCandidates(match, player, chosen, baseline) {
     const memberships = pieceBonds(data, piece, match.rules);
     const allTraits = layerTraits(data, rec, memberships);
     const traits = allTraits.filter(trait => [enemyDown, skillStart].includes(trait.key));
-    return { uid: piece.uid, rec, cls, tiles, ranges, base, bonds: memberships,
+    return { uid: piece.uid, rec, cls, tiles, ranges, base, bonds: memberships, terrain, early: match.round <= 8,
       traits, layerBonds: player._regulationLayerBonds, air: !!rec.canHitFly,
       cadence: shortSkill(data, player, piece.id),
       elite: data.isGolden(piece.id),

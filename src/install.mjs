@@ -66,19 +66,40 @@ export function registerFixedDiy(source) {
   return source.replace(anchor, anchor + (source.includes('\r\n') ? '\r\n' : '\n') + guard);
 }
 
+// Capture one common snapshot after all prep grants and before the first
+// scheduled action. Settlement already knows the uncapped survivor counts.
+export function registerCoopReview(source, phase) {
+  const hooks = phase === 'prep' ? [
+    ['    const secs = this.soloUntimed ? null : this.gd.prepTime(this.round);', '    this._regulationTeam?.prepare();'],
+    ['    for (const ps of alive) ps.endPrep();', '    this._regulationTeam?.endPrep();'],
+  ] : [['    this.fields = [];', '    this._regulationTeam?.settle(plan, survivors);']];
+  for (const [anchor, hook] of hooks) {
+    const installed = hook + (source.includes('\r\n') ? '\r\n' : '\n') + anchor;
+    if (source.includes(installed)) continue;
+    if (source.split(anchor).length !== 2) throw new Error('Unsupported coop hook in ' + phase);
+    source = source.replace(anchor, installed);
+  }
+  return source;
+}
+
 export function installStrategy(host, rules) {
   verifyHost(host, rules);
   const match = join(host, 'server', 'match');
   const registry = join(match, 'botStrategies.js');
   const original = readFileSync(registry, 'utf8');
   const registered = registerStrategy(original);
+  const reviews = ['prep', 'settle'].map(phase => {
+    const path = join(match, 'match', phase + '.js');
+    return [path, Buffer.from(registerCoopReview(readFileSync(path, 'utf8'), phase))];
+  });
   for (const name of ['regulation-local.mjs', 'alpha-encore.mjs', 'alpha-placement.mjs', 'coop-roles.mjs', 'regulation-policy.mjs', 'regulation-trace.mjs', 'dachou-model.mjs',
-    'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
+    'coop-review.mjs', 'terrain.mjs', 'dachou-strategy.mjs', 'build-formations.mjs', 'formation-rules.mjs', 'formation-support.mjs', 'gravel-formation.mjs',
     'guide-training.mjs', 'mech-opening.mjs', 'specialist-builds.mjs', 'egir-formation.mjs', 'victoria.mjs']) {
     const content = readFileSync(new URL(name, import.meta.url));
     installFile(join(match, name), content);
   }
   const phases = join(match, 'match', 'phases.js');
+  for (const [path, content] of reviews) installFile(path, content);
   installFile(phases, Buffer.from(registerFixedDiy(readFileSync(phases, 'utf8'))));
   const bot = join(match, 'bot.js');
   installFile(bot, Buffer.from(registerFormation(readFileSync(bot, 'utf8'))));

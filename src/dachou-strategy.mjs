@@ -1,6 +1,7 @@
 import { adaptiveCandidatePlansSteps, arrangeSteps, buyLoopSteps, botUseCommand, createBotPrepSteps, equipItems } from './bot.js';
 import { distributeVictoriaGear, faceJessica, useVictoriaPager } from './victoria.mjs';
 import { applyFormationGoals, constrainCourtyardPlans, formationCandidates } from './build-formations.mjs';
+import { adjustSearch, carryMode } from './coop-review.mjs';
 import { constrainGravelPlans, readyWithGravelInFront } from './gravel-formation.mjs';
 import { amiya, archetto, arcaneGear, blackKey, bridge, czerny, earlyLethania, guideEnabled, heyak, holdMechAtTwo, letoEncore, logos, mirrorwright, mon3tr, muelsyse, pepe, sandal, shapeshifterShopLevel, silverash, trioMorphTargets, wisadel } from './guide-training.mjs';
 import { commandView } from './bandCommands.js';
@@ -435,12 +436,14 @@ export function* startDachou(match, player, options, route) {
     plan.keep = [mirrorwright, ...(plan.keep ?? [])];
   }
   if (revised) applyFormationGoals(match, player, build);
+  if (plan.economy) adjustSearch(match, player, plan.economy);
   if (build === 'stalwart-victoria' && revised) useVictoriaPager(player);
   const earlyUpgrade = player._regulationCourtyardCenter && match.round >= 3 && match.round <= 8 &&
     player.shop.level < Math.min(4, player._botSelf.plan.economy.level) &&
     player.lp >= 13 && player.allChess().filter(piece => data.baseIdOf(piece.id) !== mirrorwright).length >=
       Math.min(3, player.shop.level);
-  if (earlyUpgrade && !player._botSelf.plan.economy.holdLevel && player.funds >= Math.max(0, player.shop.upgradePrice)) player.levelUp();
+  if (earlyUpgrade && carryMode(match, player) !== 'defend' && !player._botSelf.plan.economy.holdLevel &&
+      player.funds >= Math.max(0, player.shop.upgradePrice)) player.levelUp();
   const seeksFinisher = build === 'dur-nar-courtyard' && player._regulationCourtyardCore &&
     player._botSelf.plan.buy.includes(logos) && !findUnit(data, player, logos) &&
     player.shop.level === data.maxShopLevel - 1;
@@ -449,7 +452,7 @@ export function* startDachou(match, player, options, route) {
     const reserve = player._regulationCourtyardFinal ? 2 : 3;
     if (player.funds >= Math.max(0, player.shop.upgradePrice) + reserve) player.levelUp();
   }
-  const focusShop = (player._regulationCoopVision && match.modeId !== 'mode_multi_hard' &&
+  const focusShop = (player._regulationCoopVision && carryMode(match, player) !== 'defend' && match.modeId !== 'mode_multi_hard' &&
     player._regulationCourtyardCenter && match.round >= 3 &&
     player.lp >= 12 && player.allChess().length >= Math.min(4, player.deployCap)) ||
     (build === 'mech' && match.round <= 6 && findUnit(data, player, iron));

@@ -169,6 +169,8 @@ class CoopEnv(AECEnv):
 
     def _publish(self, state):
         self.agent_selection = self.possible_agents[state["seat"]]
+        if "team" in state:
+            self.infos[self.agent_selection] = {"team": state["team"]}
         self.observations[self.agent_selection] = {
             "observations": observation(state), "action_mask": np.asarray(state["mask"], dtype=np.int8),
         }

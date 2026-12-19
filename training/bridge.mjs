@@ -1,4 +1,5 @@
 import { newCoverScores, scoreCover } from '../src/coop-roles.mjs';
+import { observeTeam } from '../src/coop-review.mjs';
 import { createInterface } from 'node:readline';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -90,7 +91,10 @@ class Episode {
       scheduler: this.scheduler, botStrategySeats: Object.fromEntries(bots.entries()),
       send: () => true, broadcast: () => {}, onEnd: summary => { this.summary = summary; },
     });
-    if (mode === 'coop') this.cover = newCoverScores(this.match.order);
+    if (mode === 'coop') {
+      this.cover = newCoverScores(this.match.order);
+      this.team = observeTeam(this.match);
+    }
     this.schedule = this.match.scheduleBotPrep.bind(this.match);
     if (neural) {
       this.encode = decisionEncoder(data, neural.build, neural.level);
@@ -147,7 +151,9 @@ class Episode {
           funds: p.funds, layers: { ...p.layers }, build: p._regulationBuild, samples: this.samples };
         if (this.countLayers) metrics.targetLayers = this.countLayers(p.layers);
         this.match.dispose();
-        return { done: true, victory, roundsPassed, reason, ...metrics, ...(this.cover && { cover: this.cover }), ...(report && { report }) };
+        if (report && this.team) report.teamRounds = this.team.rounds;
+        return { done: true, victory, roundsPassed, reason, ...metrics, ...(this.cover && { cover: this.cover }),
+          ...(report ? { report } : this.team ? { teamRounds: this.team.rounds } : {}) };
       }
       if (this.waiting.size) return this.view();
       if (!this.scheduler.runNext()) break;
@@ -209,7 +215,10 @@ class Episode {
       observation.push(a ? (a.type + 1) / 7 : 0, code(a?.id), small((a?.price ?? 0) / 20), small((a?.index ?? 0) / 32));
       mask.push(a ? 1 : 0);
     }
-    return { done: false, seat, observation, mask };
+    const current = this.team?.current;
+    const team = current && { round: current.round, outlook: current.outlook,
+      allies: current.seats.filter(s => s.seat !== seat) };
+    return { done: false, seat, observation, mask, team };
   }
 
   step(index) {

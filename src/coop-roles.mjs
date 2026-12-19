@@ -1,10 +1,11 @@
 import { wisadel } from './guide-training.mjs';
+import { carryMode, observeTeam } from './coop-review.mjs';
 
 const carry = 'dur-nar-courtyard';
 const guards = new Map([['stalwart-victoria', 2], ['quintus-egir', 2], ['encore', 1]]);
 const bring = new Map([
-  [carry, { tier: 6, charId: wisadel }],
-  ['stalwart-victoria', { tier: 5, charId: 'char_4152_morphs' }],
+  [carry, { tier: 6, charId: wisadel, skillIndex: 1, uniEquipId: 'uniequip_002_wisdel' }],
+  ['stalwart-victoria', { tier: 5, charId: 'char_4152_morphs', skillIndex: 2 }],
 ]);
 
 // The host normally generates a roster for bots with no picks. Empty here
@@ -12,6 +13,7 @@ const bring = new Map([
 export function configureSeat(match, player, build) {
   if (!player.isBot) return;
   if (!match.isSolo) {
+    observeTeam(match);
     player._regulationCoopBuild = build;
     player._regulationRole = build === carry ? 'carry' : guards.has(build) ? 'guard' : null;
   }
@@ -21,7 +23,9 @@ export function configureSeat(match, player, build) {
   const slot = target && Object.keys(slots).find(id => slots[id].tier === target.tier);
   player._regulationFixedDiy = true;
   if (slot && match.gd.diyBringLimits[target.tier] > 0 &&
-      player.setDiy({ [slot]: { charId: target.charId, skillIndex: 2 } }, { allowBot: true }) &&
+      player.setDiy({ [slot]: { charId: target.charId, skillIndex: target.skillIndex,
+        uniEquipId: target.uniEquipId ?? null } }, { allowBot: true }) &&
+      player.diy[slot]?.skillIndex === target.skillIndex &&
       player.diy[slot]?.charId === target.charId && !match._diyBannedSlots(player).includes(slot)) return;
   player.setDiy({}, { allowBot: true });
 }
@@ -38,6 +42,9 @@ export function guardPreview(player, wave) {
 }
 
 export function carryLeakCost(match, player, leaks) {
+  const mode = carryMode(match, player);
+  if (mode === 'defend') return leaks * (player.lp <= 10 ? 8 : 3) + (leaks >= player.lp ? 80 : 0);
+  if (mode === 'search') return leaks * 0.5 + (player.lp <= 10 && leaks >= player.lp ? 80 : 0);
   const backup = match.order.some(p => p.alive && p.lp > 0 && p._regulationRole === 'guard');
   if (!backup) return leaks * (player.lp <= 10 ? 8 : 3);
   return leaks + (player.lp <= 10 && leaks >= player.lp ? 80 : 0);
