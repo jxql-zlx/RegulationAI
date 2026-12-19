@@ -31,7 +31,10 @@ mod tests {
     fn fixture(elite: bool) -> (Battle, UId) {
         let sim = crate::teach::SimCtx::load("guards-sim.json");
         let _view = ViewGuard::new();
-        let mut data = crate::data::Data::load(&crate::data::version_dir(), "mode_multi_abyss");
+        let mode = sim.data.raw["game"]["bossRules"]["modeId"]
+            .as_str()
+            .unwrap();
+        let mut data = crate::data::Data::load(&crate::data::version_dir(), mode);
         let tab = Box::leak(Box::new(DiyTable::load(&mut data)));
         let tabs = crate::econ::tabs::Tabs::load(&data);
         let mut g = Game::new(&data, 618771);
@@ -71,6 +74,7 @@ mod tests {
         g.recompute();
         let wave = crate::teach::normal_wave(&data, &g.setup, g.round);
         let spec = crate::teach::normal_opts(&mut g, &sim.seat, &wave, &plan, 1);
+        assert_eq!(spec["players"][0]["units"][0]["potential"], 6);
         let loadout = &spec["players"][0]["units"][0]["diy"];
         assert_eq!(loadout["charId"], "char_1035_wisdel");
         assert_eq!(loadout["skillIndex"], 1);
@@ -103,6 +107,8 @@ mod tests {
     fn s2_three_targets_then_four_draws_and_reset() {
         for elite in [false, true] {
             let (mut b, u) = fixture(elite);
+            let effects = Effects::read(&b.units[u].def.op().raw);
+            assert_eq!(effects.bomb, if elite { 1.85 } else { 1.6 });
             let skill = b.units[u].skill.as_ref().unwrap();
             assert_eq!(skill.id, S2);
             assert_eq!(skill.duration, 25.);

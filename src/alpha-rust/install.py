@@ -1,6 +1,7 @@
 """Build a separate local source tree for the RegulationAI commander extension."""
 from argparse import ArgumentParser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import json
 import os
 import shutil
@@ -9,6 +10,8 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 REV = "832e8b46e581e0ad26911746934d6c0d6ba3df75"
+MODES = {"mode_multi_abyss": "ABYSS", "mode_multi_hard": "HARD"}
+POTENTIAL = 6
 
 
 def roster(engine, dest, host):
@@ -24,20 +27,42 @@ def roster(engine, dest, host):
             raise ValueError(f"Missing or ambiguous loadout: {operator} skill {skill + 1}")
     if table["tiers"]["6"]["cands"][0].get("uniEquipId") != "uniequip_002_wisdel":
         raise ValueError("Unexpected Wis'adel module")
-    selected = dest / "guards-diy.json"
-    encoded = json.dumps(table, ensure_ascii=False)
-    sim = dest / "guards-sim.json"
-    if not selected.exists() or selected.read_text(encoding="utf8") != encoded or not sim.exists():
-        selected.write_text(encoded, encoding="utf8")
-        version = "act3autochess@V3_1_1"
-        subprocess.run(["node", "tools/gen_simdata.mjs", str(sim), "--version", version,
-                        "--diy", str(selected), "--potential", "1", "--mode", "mode_multi_abyss"],
-                       cwd=engine, check=True, env={**os.environ, "SP_REPO": str(host), "ECON_VERSION": version},
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    defs = json.loads(sim.read_text(encoding="utf8"))["diy"]
-    for operator, skill in picks.values():
-        if not any(f"|diy|{operator}|{skill}|" in key for key in defs):
-            raise ValueError(f"Missing combat data for {operator}")
+    # Regenerate even when the roster hasn't changed: older installations used P1.
+    # The engine loads one set of definitions and overlays SH_BOSSRULES per mode.
+    version = "act3autochess@V3_1_1"
+    with TemporaryDirectory(dir=dest) as tmp:
+        out = Path(tmp)
+        selected = out / "guards-diy.json"
+        selected.write_text(json.dumps(table, ensure_ascii=False), encoding="utf8")
+        common = None
+        for mode, difficulty in MODES.items():
+            sim = out / ("guards-sim.json" if common is None else "comparison.json")
+            subprocess.run(["node", "tools/gen_simdata.mjs", str(sim), "--version", version,
+                            "--diy", str(selected), "--potential", str(POTENTIAL), "--mode", mode],
+                           cwd=engine, check=True, env={**os.environ, "SP_REPO": str(host), "ECON_VERSION": version},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            data = json.loads(sim.read_text(encoding="utf8"))
+            rules = data["game"].pop("bossRules")
+            if rules["modeId"] != mode or rules["difficulty"] != difficulty or rules["isSolo"]:
+                raise ValueError(f"Wrong rules for {mode}")
+            if not rules["poolHpN"] or any(len(hp) != 4 for hp in rules["poolHpN"].values()):
+                raise ValueError(f"Missing four-seat boss pools for {mode}")
+            if common is None:
+                common = data
+            elif data != common:
+                raise ValueError(f"{mode} requires separate combat definitions")
+            (out / f"bossrules_{mode}.json").write_text(json.dumps(rules), encoding="utf8")
+        if common["potential"] != POTENTIAL or any(
+                cv and cv[0] != POTENTIAL for cv in common["cultivation"].values()):
+            raise ValueError("Wrong potential for owned operators")
+        for operator, skill in picks.values():
+            if not any(f"|diy|{operator}|{skill}|" in key for key in common["diy"]):
+                raise ValueError(f"Missing combat data for {operator}")
+        for group in ("diy", "diyTokens"):
+            if not common[group] or any(not key.endswith(f"|p{POTENTIAL}") for key in common[group]):
+                raise ValueError(f"Wrong potential in {group}")
+        for name in ["guards-diy.json", "guards-sim.json", *(f"bossrules_{m}.json" for m in MODES)]:
+            (out / name).replace(dest / name)
 
 
 def install(runtime, host):
@@ -57,7 +82,14 @@ def install(runtime, host):
             raise ValueError(f"{file}: expected one occurrence of {before[:64]!r}")
         patches[file] = text.replace(before, after)
 
-    edit("lib.rs", "pub mod livefix;", "pub mod livefix;\npub mod guards;")
+    edit("lib.rs", "pub mod livefix;", "pub mod livefix;\npub mod guards;\npub mod coop_modes;")
+    edit("teach.rs", "fn enemy_scale(d: &Data, r: i64)", "pub(crate) fn enemy_scale(d: &Data, r: i64)")
+    edit("coop.rs", "pub const SEATS: usize = 4;", """pub const SEATS: usize = 4;
+#[cfg(test)]
+#[path = "coop_tests.rs"]
+mod coop_tests;""")
+    edit("coop.rs", "let sim = crate::env::sim_ctx();",
+         "let sim = crate::coop_modes::sim_for(d);")
     edit("sim/content/kits/mod.rs", "pub mod morphs;", "pub mod morphs;\npub mod wisdel;")
     edit("sim/content/kits/mod.rs", '"char_4152_morphs" => morphs::morphs(b, u),',
          '"char_4152_morphs" => morphs::morphs(b, u),\n        "char_1035_wisdel" => wisdel::wisdel(b, u),')
@@ -128,20 +160,22 @@ pub(crate) fn draft_selected(c: &mut Coop, guards: bool) -> Vec<Value> {""")
         println!("{}", stronghold_rs::env::PORTED_BANDS.join(","));
         return;
     }
-    // Apply local defaults before any threads or game data are initialized.
-    if stronghold_rs::guards::enabled() && std::env::var("ECON_MODE").as_deref() == Ok("mode_multi_abyss") {
-        for (key, val) in [
-            ("ECON_VERSION", "act3autochess@V3_1_1"),
-            ("ECON_DIY", "1"),
-            ("ECON_DIY_POOL", "regulation-guards.json"),
-            ("ECON_POTENTIAL", "1"),
-            ("SH_DIY", concat!(env!("CARGO_MANIFEST_DIR"), "/guards-diy.json")),
-            ("SH_SIMDATA", concat!(env!("CARGO_MANIFEST_DIR"), "/guards-sim.json")),
-            ("SH_TABLES", concat!(env!("CARGO_MANIFEST_DIR"), "/tables_v3_1_1.json")),
-        ] {
-            if std::env::var_os(key).is_none() { std::env::set_var(key, val); }
+    let mode = std::env::var("ECON_MODE").unwrap_or_default();
+    let check = std::env::args().nth(1).as_deref() == Some("--check-coop");
+    if check || mode.starts_with("mode_multi_") {
+        if let Err(message) = stronghold_rs::coop_modes::configure(&mode) {
+            eprintln!("{}", message);
+            std::process::exit(2);
+        }
+        if check {
+            println!("{}", stronghold_rs::coop_modes::inspect(&mode));
+            return;
         }
     }""")
+    edit("bin/sh_env.rs", 'econ_mode != "mode_single_20" && econ_mode != "mode_multi_abyss"',
+         'econ_mode != "mode_single_20" && !stronghold_rs::coop_modes::supported(&econ_mode)')
+    edit("bin/sh_env.rs", "not ported (mode_single_20, mode_multi_abyss)",
+         "not ported (mode_single_20, mode_multi_hard, mode_multi_abyss)")
 
     dest.mkdir(exist_ok=True)
     marker.write_text(REV, encoding="ascii")
@@ -151,7 +185,7 @@ pub(crate) fn draft_selected(c: &mut Coop, guards: bool) -> Vec<Value> {""")
     shutil.copytree(engine / "src", dest / "src", dirs_exist_ok=True)
     for name, text in patches.items():
         (dest / "src" / name).write_text(text, encoding="utf8")
-    for name in ["guards.rs", "guard_tests.rs"]:
+    for name in ["guards.rs", "guard_tests.rs", "coop_modes.rs", "coop_tests.rs"]:
         shutil.copyfile(HERE / name, dest / "src" / name)
     shutil.copyfile(HERE / "wisdel.rs", dest / "src/sim/content/kits/wisdel.rs")
     roster(engine, dest, host)

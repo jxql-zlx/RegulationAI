@@ -218,23 +218,40 @@ $env:REGULATION_GUARDS = '1'
 $env:SH_DIY = (Resolve-Path "$engine/guards-diy.json").Path
 $env:SH_SIMDATA = (Resolve-Path "$engine/guards-sim.json").Path
 $env:ECON_DIY_POOL = 'regulation-guards.json'
-$env:ECON_POTENTIAL = '1'
-cargo test --offline --locked --manifest-path "$engine/Cargo.toml" --lib -- guard_tests wisdel::tests --test-threads=1
+$env:ECON_POTENTIAL = '6'
+$env:ECON_MODE = 'mode_multi_hard'
+$env:SH_BOSSRULES = (Resolve-Path "$engine/bossrules_mode_multi_hard.json").Path
+cargo test --offline --locked --manifest-path "$engine/Cargo.toml" --lib -- coop_tests guard_tests wisdel::tests --test-threads=1
 cargo build --offline --locked --manifest-path "$engine/Cargo.toml" --bin sh_env
-& "$engine/target/debug/sh_env.exe" --list-strategies
+$env:REGULATION_TEST_RUST = (Resolve-Path "$engine/target/debug/sh_env.exe").Path
+$env:SH_BOSSRULES = $null
+& $env:REGULATION_TEST_RUST --list-strategies
+& $env:REGULATION_TEST_RUST --check-coop
+node --test --test-concurrency=1 test/coop-modes.test.mjs
 ```
 
 Rust 联机使用 `REGULATION_GUARDS=1` 时，选人阶段按坚雷、杰西卡、昆图斯、复奏请求指挥官，禁用检查后再分配。显式指定其他顺序时关闭该开关，使用 `ECON_COOP_BANDS`。运行对局仍需要兼容的本地决策网络。上述检查不会启动对局或训练。
 
-在 `mode_multi_abyss` 下开启该预设，`sh_env` 默认载入本地生成的自选表和战斗表，保留显式指定的环境变量。坚雷自选维什戴尔二技能，维多利亚自选莫菲丝三技能。维什戴尔开技能后前半段最多攻击三个目标，后半段随机攻击四次，可重复选中。Rust 战斗表按一潜导出，本地模拟器沿用自身潜能设置，比较伤害时需对齐潜能。
+### Rust 四人绝境与终极模拟
 
-Rust 联机入口只接受终极模拟（`mode_multi_abyss`）。四人绝境（`mode_multi_hard`）、完整的本地三保一策略和逐回合联防复盘使用 JavaScript 入口。指挥官规则测试不衡量模型胜率。
+本地扩展的 `sh_env` 支持两档四人联机。启动前用 `ECON_MODE` 选档，切换难度时重新启动进程。入口按档位选择敌人倍率、加成排除规则、首领血量和隐藏核心规则。保留手动指定的 `SH_BOSSRULES` 时，该表必须与难度相符。
+
+| 难度 | ECON_MODE | 自动载入的首领表 |
+| --- | --- | --- |
+| 绝境模拟 | `mode_multi_hard` | `bossrules_mode_multi_hard.json` |
+| 终极模拟 | `mode_multi_abyss` | `bossrules_mode_multi_abyss.json` |
+
+两档沿用 JavaScript 本地机器人的默认六潜。安装脚本会重新生成普通干员、自选和召唤物的战斗数据，并核对两档能否共用这份数据。以前使用一潜的安装需重跑上方安装和编译步骤，清除旧的 `ECON_POTENTIAL=1` 或改为 `6`。原版引擎、玩家个人持有设置和模型权重保持不变。
+
+启用三保一预设后，坚雷自选维什戴尔二技能，维多利亚自选莫菲丝三技能。维什戴尔开技能后前半段最多攻击三个目标，后半段随机攻击四次，可重复选中。完整的本地三保一策略和逐回合联防复盘仍使用 JavaScript 入口。
+
+`--check-coop` 只读取当前配置并输出四席静态选人、潜能、逐回合倍率和首领规则。跨引擎测试对照两档的 15 回合数据，以及存活 1 至 4 人时各首领的血量。检查不加载模型，也不衡量实战胜率。
 
 ## 复奏策略的训练来源
 
 复奏席位可选用 [Archettto 训练并发布的 AlphaArk v0.3.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0)。经济决策使用 `econ-v0.3.0`，站位使用同一版本包里的 `placement-v0.1.0` 和 `placement-scorer-v0.1.0`。作者用单人规程 20 的复奏对局训练经济模型，站位模型先模仿布局，再根据模拟战斗结果学习。训练方法见[经济模型](https://github.com/Archettto/alpha-ark/tree/393a6cae23bc9e83455260c50568ac8325348459/training/econ/full/attn)和[站位训练说明](https://github.com/Archettto/alpha-ark/blob/393a6cae23bc9e83455260c50568ac8325348459/training/train/gen/README.md)。
 
-本项目使用 [AlphaArk 源码 832e8b46](https://github.com/Archettto/alpha-ark/commit/832e8b46e581e0ad26911746934d6c0d6ba3df75)，通过作者的[网页模拟器玩家接口](https://github.com/Archettto/alpha-ark/blob/832e8b46e581e0ad26911746934d6c0d6ba3df75/training/demo/upeval_ai.mjs)在本地运行已发布的权重。复奏在整备区已满时不会再尝试买第三张牌合成，也不会给精锐干员用博士投影。复奏 AI 负责选牌、商店操作、上阵和站位。禁用检查、指挥官选择、自选池、共享牌库和联防结算沿用本地模拟器。上游 Rust 引擎新增的四人模式仅支持终极模拟（`mode_multi_abyss`）。四人绝境（`mode_multi_hard`）仍在本地模拟器中运行。
+本项目使用 [AlphaArk 源码 832e8b46](https://github.com/Archettto/alpha-ark/commit/832e8b46e581e0ad26911746934d6c0d6ba3df75)，通过作者的[网页模拟器玩家接口](https://github.com/Archettto/alpha-ark/blob/832e8b46e581e0ad26911746934d6c0d6ba3df75/training/demo/upeval_ai.mjs)在本地运行已发布的权重。复奏在整备区已满时不会再尝试买第三张牌合成，也不会给精锐干员用博士投影。复奏 AI 负责选牌、商店操作、上阵和站位。禁用检查、指挥官选择、自选池、共享牌库和联防结算沿用本地模拟器。该版本上游 Rust 引擎支持四人终极模拟。本地扩展增加了四人绝境，两个难度都可以用 JavaScript 模拟器核对。
 
 完成 `node cli.mjs setup` 后，用已安装 PyTorch 和 NumPy 的 Python 执行一次 `python src/install-alpha.py`。已有 v0.3.0 安装也可用同一命令升级。安装器校验源码和四个模型文件，复用校验通过的本地权重，将新版单独装入 `runtime/alpha-ark-v0.3.0-832e8b46/`，保留原目录。重启模拟器服务后生效。使用其他模拟器目录时，安装和启动都传入相同的 `--host` 路径。
 
