@@ -29,7 +29,10 @@ test('only eligible Encore bots use the optional net', async () => {
   assert.equal(calls, 0)
   assert.equal(eligible(bot), true)
   assert.equal(calls, 1)
-  assert.equal(bot._regulationAlpha, 'v0.3.0')
+  assert.equal(bot._regulationAlpha, 'v0.3.1')
+  const older = { isBot: true }
+  assert.equal(encoreSeat({ ...ai, release: 'v0.3.0' }, match, older, 'encore', 'band_bonus'), true)
+  assert.equal(older._regulationAlpha, 'v0.3.0')
 })
 
 function drain(steps) {
@@ -78,7 +81,7 @@ async function checkCandidates(ai, match, data) {
 }
 
 // Optional integration test. No start(), running scheduler, battles or training.
-test('static four-seat prep exercises the downloaded economy, placement and scorer',
+test('static four-seat prep exercises the optional economy and greedy placement',
   { skip: process.env.REGULATION_TEST_ALPHA !== '1' || process.env.REGULATION_ALPHA_ENCORE !== '1' }, async () => {
     const host = resolve(process.env.REGULATION_TEST_HOST || 'runtime/Stronghold-Protocol-0.4.2')
     const get = name => import(pathToFileURL(resolve(host, name)).href)
@@ -110,7 +113,7 @@ test('static four-seat prep exercises the downloaded economy, placement and scor
     const hooks = [match.botRehearsal, match.pickBotBondGroup, match._diyChoice]
     try {
       ps.bandId = bot.pickBand(match, ps)
-      assert.equal(ps._regulationAlpha, 'v0.3.0')
+      assert.equal(ps._regulationAlpha, 'v0.3.1')
       match.phase = 'PREP'
       match.round = 6
       ps.lp = 21
@@ -130,8 +133,8 @@ test('static four-seat prep exercises the downloaded economy, placement and scor
       const { rounds, errs } = ai.stateOf(ps)
       assert.deepEqual(errs, [])
       const pick = rounds.at(-1).pick
-      assert.equal(pick[3], 'a')
-      assert.ok(Number.isFinite(pick[2]))
+      assert.equal(pick[3], 'b')
+      assert.equal(pick[2], null) // Greedy placement runs without the previous scorer.
       assert.equal(pick[5], null)
       if (pick[0]) assert.equal(pick[1], 1)
       assert.equal(ps.ready, true)
@@ -142,7 +145,7 @@ test('static four-seat prep exercises the downloaded economy, placement and scor
       bot.pickBand(banned, match.order[0])
       assert.ok(match.order[0]._regulationBlocked.includes('skillfulShip'))
       assert.equal(match.order[0]._regulationAlpha, undefined)
-      assert.equal(ai.source, '832e8b46e581e0ad26911746934d6c0d6ba3df75')
+      assert.equal(ai.source, '48cda56acf9d1679130f1b853212dd436e85515c')
       await checkCandidates(ai, match, data)
     } finally {
       ai.stop()

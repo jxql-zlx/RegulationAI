@@ -5,14 +5,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 
 const version = 'act3autochess@V3_1_1'
-const tag = 'v0.3.0'
+const tag = 'v0.3.1'
 const host = fileURLToPath(new URL('../../', import.meta.url))
-const revision = '832e8b46e581e0ad26911746934d6c0d6ba3df75'
-const legacyRevision = '393a6cae23bc9e83455260c50568ac8325348459'
-const legacyRoot = resolve(host, '..', 'alpha-ark-' + tag)
-const updatedRoot = legacyRoot + '-' + revision.slice(0, 8)
 // Existing checkouts keep working until the user runs the updated installer.
-const root = existsSync(join(updatedRoot, 'local.json')) ? updatedRoot : legacyRoot
+const releases = [
+  [tag, '48cda56acf9d1679130f1b853212dd436e85515c'],
+  ['v0.3.0', '832e8b46e581e0ad26911746934d6c0d6ba3df75'],
+  ['v0.3.0', '393a6cae23bc9e83455260c50568ac8325348459', true],
+].map(([version, source, legacy]) => ({
+  version, source, root: resolve(host, '..', 'alpha-ark-' + version + (legacy ? '' : '-' + source.slice(0, 8))),
+}))
+const release = releases.find(r => existsSync(join(r.root, 'local.json'))) ?? releases[0]
+const { root } = release
 const marker = join(root, 'local.json')
 let cached
 
@@ -54,8 +58,7 @@ export function placementClient(config) {
 
 async function load() {
   const config = JSON.parse(readFileSync(marker, 'utf8'))
-  const expectedRevision = root === updatedRoot ? revision : legacyRevision
-  if (config.source !== expectedRevision || config.version !== tag ||
+  if (config.source !== release.source || config.version !== release.version ||
       resolve(config.host) !== resolve(host) || !existsSync(config.python))
     throw new Error('Unexpected host, release or Python runtime')
   for (const [name, expected] of Object.entries(config.sha256)) {
@@ -66,12 +69,13 @@ async function load() {
   const { makeAI } = await import(pathToFileURL(join(root, 'training/demo/upeval_ai.mjs')).href)
   const { getVersionData } = await import(pathToFileURL(join(host, 'server/data.js')).href)
   const data = getVersionData(version, { log: { info() {}, debug() {}, warn: console.warn, error: console.error } })
-  const client = placementClient({ root, host, python: config.python })
+  const client = placementClient({ root, host, python: config.python, version: config.version })
   const ai = await makeAI({ REPO: host, data, cfg: {
-    net: join(root, 'models/econ-' + tag), genPorts: [1], genMode: 'a', genK: 16,
+    net: join(root, 'models/econ-' + config.version), genPorts: [1],
+    ...(config.version === tag ? { genMode: 'b' } : { genMode: 'a', genK: 16 }),
     place: client.place, autosell: false
   } })
-  return { ...ai, source: config.source, stop: client.stop }
+  return { ...ai, source: config.source, release: config.version, stop: client.stop }
 }
 
 export async function loadEncore(profile) {
@@ -92,7 +96,7 @@ export function encoreSeat(ai, match, player, build, band) {
     ai.setup(match, player)
     if (ai.stateOf(player).errs.length) throw new Error(ai.stateOf(player).errs[0])
     player._regulationBuild = build
-    player._regulationAlpha = tag
+    player._regulationAlpha = ai.release ?? tag
     return true
   } catch (error) {
     console.error('[AlphaArk] Using local Encore:', error.message)

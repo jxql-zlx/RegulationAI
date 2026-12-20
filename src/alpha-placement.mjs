@@ -4,12 +4,14 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { parentPort, workerData } from 'node:worker_threads'
 
-const { python, root, host } = workerData
+const { python, root, host, version } = workerData
+const placement = version === 'v0.3.1'
+  ? [join(root, 'models/placement-v0.2.0.pt'), '--mode', 'b', '--rate-b', '0']
+  : [join(root, 'models/placement-v0.1.0.pt'), '--mode', 'a', '--K', '16',
+    '--gate', '0', '--a-leader', 'greedy', '--scorer', join(root, 'models/placement-scorer-v0.1.0.pt')]
 const child = spawn(python, [
   '-B', '-u', join(root, 'training/train/gen/local_infer.py'),
-  join(root, 'models/placement-v0.1.0.pt'), '--mode', 'a', '--K', '16',
-  '--gate', '0', '--a-leader', 'greedy', '--threads', '1', '--scorer',
-  join(root, 'models/placement-scorer-v0.1.0.pt')
+  ...placement, '--threads', '1'
 ], {
   windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'], cwd: root,
   env: { ...process.env, SP_REPO: host, SH_TABLES: join(root, 'engine/tables_v3_1_1.json'),

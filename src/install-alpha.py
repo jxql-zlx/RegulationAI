@@ -12,16 +12,15 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMIT = "832e8b46e581e0ad26911746934d6c0d6ba3df75"
-TAG = "v0.3.0"
+COMMIT = "48cda56acf9d1679130f1b853212dd436e85515c"
+TAG = "v0.3.1"
 PROJECT = "Archettto/alpha-ark"
 VERSION = "act3autochess@V3_1_1"
-ARCHIVE = "2f6f8092734a810ca501490b37a2b08d1420f7af2c9432d6ddb63468e418ef94"
+ARCHIVE = "af94aa8dfe2357a050cd4b8dbf68e51c7079f3cf599f61068ba1cf80ceb0b8e3"
 WEIGHTS = {
-    "econ-v0.3.0": "ada427681431824c859ba67b968232b29745b1d8f49114aec7ba2be34098b131",
-    "econ-v0.3.0.json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
-    "placement-scorer-v0.1.0.pt": "554dba3c8ffb33b0ad1f213b6f7b8313c8a0bdd89970c0b4758463195257364a",
-    "placement-v0.1.0.pt": "137889334e32c96b2c5f6e82a3cedc6b6600778ccf8b012e2b3cdd3ab75a93e3"
+    "econ-v0.3.1": "bb2f8abaf42d01757da0d2415dad76da78fa77188a2cc0dfcc4f9372c853b82d",
+    "econ-v0.3.1.json": "b64b91aad4e715c2234b2abe6691124f7758ac757077980a92ee06dbd1fc7de6",
+    "placement-v0.2.0.pt": "b5784964118a66db122afc436fba0849502b654c4b9832cf8330fe92deebf162"
 }
 
 
@@ -94,7 +93,7 @@ def install(host, cache):
     parent = host.parent
     # Source updates can share a release. Stage separately to keep the old
     # installation intact and publish the new snapshot only after validation.
-    previous = parent / ("alpha-ark-" + TAG)
+    previous = parent / "alpha-ark-v0.3.0-832e8b46"
     target = parent / f"alpha-ark-{TAG}-{COMMIT[:8]}"
     config = dict(source=COMMIT, version=TAG, host=str(host), python=sys.executable, sha256=WEIGHTS)
     if target.exists():
@@ -135,6 +134,6 @@ def install(host, cache):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", type=Path, default=ROOT / "runtime/Stronghold-Protocol-0.4.2")
-    parser.add_argument("--cache", type=Path, help="Directory with alpha.zip and the four release files")
+    parser.add_argument("--cache", type=Path, help="Directory with alpha.zip and the three release files")
     args = parser.parse_args()
     install(args.host.resolve(), args.cache)

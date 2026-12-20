@@ -210,7 +210,7 @@ python -m training.evaluate_policy --checkpoint "$r/frozen/tiny-v2.pt" "$r/froze
 
 ```powershell
 python src/alpha-rust/install.py
-$engine = 'runtime/alpha-ark-v0.3.0-832e8b46/regulation-engine'
+$engine = 'runtime/alpha-ark-v0.3.1-48cda56a/regulation-engine'
 $env:SP_REPO = (Resolve-Path 'runtime/Stronghold-Protocol-0.4.2').Path
 $env:ECON_VERSION = 'act3autochess@V3_1_1'
 $env:SH_TABLES = (Resolve-Path "$engine/tables_v3_1_1.json").Path
@@ -232,6 +232,8 @@ node --test --test-concurrency=1 test/coop-modes.test.mjs
 
 Rust 联机使用 `REGULATION_GUARDS=1` 时，选人阶段按坚雷、杰西卡、昆图斯、复奏请求指挥官，禁用检查后再分配。显式指定其他顺序时关闭该开关，使用 `ECON_COOP_BANDS`。运行对局仍需要兼容的本地决策网络。上述检查不会启动对局或训练。
 
+本地扩展源码单独存放在 `src/alpha-rust/`。安装器核对上游提交号后，先复制引擎到 `regulation-engine`，再接入本地指挥官、联机模式、技能和测试。上游原始 `engine` 保持不变。升级时如遇接口变化，安装器会报告不匹配的位置。四席默认配置还支持涤火杰西卡一技能、华法琳二技能、水灯心一技能和浊心斯卡蒂二技能。
+
 ### Rust 四人绝境与终极模拟
 
 本地扩展的 `sh_env` 支持两档四人联机。启动前用 `ECON_MODE` 选档，切换难度时重新启动进程。入口按档位选择敌人倍率、加成排除规则、首领血量和隐藏核心规则。保留手动指定的 `SH_BOSSRULES` 时，该表必须与难度相符。
@@ -249,14 +251,14 @@ Rust 联机使用 `REGULATION_GUARDS=1` 时，选人阶段按坚雷、杰西卡�
 
 ## 复奏策略的训练来源
 
-复奏席位可选用 [Archettto 训练并发布的 AlphaArk v0.3.0](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0)。经济决策使用 `econ-v0.3.0`，站位使用同一版本包里的 `placement-v0.1.0` 和 `placement-scorer-v0.1.0`。作者用单人规程 20 的复奏对局训练经济模型，站位模型先模仿布局，再根据模拟战斗结果学习。训练方法见[经济模型](https://github.com/Archettto/alpha-ark/tree/393a6cae23bc9e83455260c50568ac8325348459/training/econ/full/attn)和[站位训练说明](https://github.com/Archettto/alpha-ark/blob/393a6cae23bc9e83455260c50568ac8325348459/training/train/gen/README.md)。
+复奏席位可选用 [Archettto 训练并发布的 AlphaArk v0.3.1](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.1)。经济决策使用 `econ-v0.3.1`，站位使用 `placement-v0.2.0` 的贪心模式。作者用单人规程 20 的复奏对局训练经济模型，站位模型先模仿布局，再根据模拟战斗结果学习。训练方法见[经济模型](https://github.com/Archettto/alpha-ark/tree/48cda56acf9d1679130f1b853212dd436e85515c/training/econ/full/attn)和[站位训练说明](https://github.com/Archettto/alpha-ark/blob/48cda56acf9d1679130f1b853212dd436e85515c/training/train/gen/README.md)。
 
-本项目使用 [AlphaArk 源码 832e8b46](https://github.com/Archettto/alpha-ark/commit/832e8b46e581e0ad26911746934d6c0d6ba3df75)，通过作者的[网页模拟器玩家接口](https://github.com/Archettto/alpha-ark/blob/832e8b46e581e0ad26911746934d6c0d6ba3df75/training/demo/upeval_ai.mjs)在本地运行已发布的权重。复奏在整备区已满时不会再尝试买第三张牌合成，也不会给精锐干员用博士投影。复奏 AI 负责选牌、商店操作、上阵和站位。禁用检查、指挥官选择、自选池、共享牌库和联防结算沿用本地模拟器。该版本上游 Rust 引擎支持四人终极模拟。本地扩展增加了四人绝境，两个难度都可以用 JavaScript 模拟器核对。
+本项目使用 [AlphaArk 源码 48cda56a](https://github.com/Archettto/alpha-ark/commit/48cda56acf9d1679130f1b853212dd436e85515c)，通过作者的[网页模拟器玩家接口](https://github.com/Archettto/alpha-ark/blob/48cda56acf9d1679130f1b853212dd436e85515c/training/demo/upeval_ai.mjs)在本地运行已发布的权重。复奏 AI 负责选牌、商店操作、上阵和站位。禁用检查、指挥官选择、自选池、共享牌库和联防结算沿用本地模拟器。该版本上游 Rust 引擎支持四人终极模拟。本地扩展增加了四人绝境，两个难度都可以用 JavaScript 模拟器核对。
 
-完成 `node cli.mjs setup` 后，用已安装 PyTorch 和 NumPy 的 Python 执行一次 `python src/install-alpha.py`。已有 v0.3.0 安装也可用同一命令升级。安装器校验源码和四个模型文件，复用校验通过的本地权重，将新版单独装入 `runtime/alpha-ark-v0.3.0-832e8b46/`，保留原目录。重启模拟器服务后生效。使用其他模拟器目录时，安装和启动都传入相同的 `--host` 路径。
+完成 `node cli.mjs setup` 后，用已安装 PyTorch 和 NumPy 的 Python 执行一次 `python src/install-alpha.py`。已有 v0.3.0 安装也可用同一命令升级。安装器校验源码和三个发布文件，将新版单独装入 `runtime/alpha-ark-v0.3.1-48cda56a/`，保留原目录。更新后再运行上方的 Rust 安装和编译步骤，把本地扩展应用到新版本。重启模拟器服务后生效。使用其他模拟器目录时，安装和启动都传入相同的 `--host` 路径。
 
 - `node cli.mjs serve --profile encore` 默认运行本地复奏。只有在启动前显式设置 `REGULATION_ALPHA_ENCORE=1` 时，复奏席位才会尝试加载已安装的 AlphaArk 模型。该开关也适用于下方的四席预设。模型只适用于规程 V3_1_1。
 - `node cli.mjs serve --encore-coop` 按坚雷四合院、坚守维多利亚、昆图斯阿戈尔、复奏的顺序分配四个 AI 席位。整备接口也可指定 `lineup` 为 `encore-coop`。原有 `--coop-lineup` 保持不变。
 - 未安装模型、启动校验失败或设置环境变量 `REGULATION_ALPHA_ENCORE=0` 时，复奏沿用本项目的原策略。站位服务不可用时保留本轮基础站位。
 
-[AlphaArk 的许可说明](https://github.com/Archettto/alpha-ark/blob/832e8b46e581e0ad26911746934d6c0d6ba3df75/NOTICE.md)将代码列为 GPL-3.0-or-later，模型权重和评估报告列为 CC BY-NC 4.0。游戏素材和数据的权利归原权利人。本仓库只提供接入程序和说明，不分发上游权重或游戏数据。
+[AlphaArk 的许可说明](https://github.com/Archettto/alpha-ark/blob/48cda56acf9d1679130f1b853212dd436e85515c/NOTICE.md)将代码列为 GPL-3.0-or-later，模型权重和评估报告列为 CC BY-NC 4.0。游戏素材和数据的权利归原权利人。本仓库只提供接入程序和说明，不分发上游权重或游戏数据。

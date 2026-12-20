@@ -9,7 +9,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-REV = "832e8b46e581e0ad26911746934d6c0d6ba3df75"
+REV = "48cda56acf9d1679130f1b853212dd436e85515c"
 MODES = {"mode_multi_abyss": "ABYSS", "mode_multi_hard": "HARD"}
 POTENTIAL = 6
 
@@ -61,12 +61,15 @@ def roster(engine, dest, host):
         for group in ("diy", "diyTokens"):
             if not common[group] or any(not key.endswith(f"|p{POTENTIAL}") for key in common[group]):
                 raise ValueError(f"Wrong potential in {group}")
+        subprocess.run(["node", str(HERE / "extra-loadouts.mjs"), str(out / "guards-sim.json"),
+                        str(host), version], cwd=engine, check=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for name in ["guards-diy.json", "guards-sim.json", *(f"bossrules_{m}.json" for m in MODES)]:
             (out / name).replace(dest / name)
 
 
 def install(runtime, host):
-    base = runtime / ("alpha-ark-v0.3.0-" + REV[:8])
+    base = runtime / ("alpha-ark-v0.3.1-" + REV[:8])
     if json.loads((base / "local.json").read_text(encoding="utf8"))["source"] != REV:
         raise ValueError("Unexpected AlphaArk revision")
     engine = base / "engine"
@@ -90,7 +93,47 @@ def install(runtime, host):
 mod coop_tests;""")
     edit("coop.rs", "let sim = crate::env::sim_ctx();",
          "let sim = crate::coop_modes::sim_for(d);")
-    edit("sim/content/kits/mod.rs", "pub mod morphs;", "pub mod morphs;\npub mod wisdel;")
+    edit("sim/content/kits/mod.rs", "pub mod morphs;", "pub mod morphs;\npub mod wisdel;\nmod coop_skills;")
+    kits = "sim/content/kits/"
+    edit(kits + "chess3.rs", '    if sel.as_deref() == Some("skchr_bldsk_2") { todo!("bldsk S2 (plasma)"); }\n', '')
+    edit(kits + "chess3.rs", """let skill = select_spec(b, u, Some(sk), vec![]);
+    let (sp_self, sp_rand)""", """let skill = select_spec(b, u, Some(sk),
+        vec![("skchr_bldsk_2", super::coop_skills::warfarin(&bb))]);
+    let (sp_self, sp_rand)""")
+    edit(kits + "brigid.rs", 'if sid.as_deref() != Some("skchr_brigid_2")',
+         'if !matches!(sid.as_deref(), Some("skchr_brigid_1") | Some("skchr_brigid_2"))')
+    edit(kits + "brigid.rs", 'let skill = super::select_spec(b, u, Some(s2), vec![]);',
+         """let first = skill_rec(&chess, "skchr_brigid_1");
+    let skill = super::select_spec(b, u, Some(s2),
+        vec![("skchr_brigid_1", super::coop_skills::brigid(&rec_bb(first.as_ref())))]);""")
+    skadi = kits + "batch_b/skadi2.rs"
+    edit(skadi, 'if sid.as_deref() == Some(S1) || sid.as_deref() == Some(S2) { todo!("skadi2 skill {:?}", sid); }',
+         'if sid.as_deref() == Some(S1) { todo!("skadi2 skill {:?}", sid); }')
+    edit(skadi, 'skill.map(|s| (*s).clone()), vec![]);',
+         '''skill.map(|s| (*s).clone()), vec![(S2, SkillSpec {
+        kind: Some("toggle".into()), trigger_rule: Some("SP_FULL".into()), ..Default::default() })]);
+    let s2_def = num6(bb.get("def"), 0.0);''')
+    edit(skadi, 'if on && is_def {', 'if on && is_def && !sid_s2(b2, unit) {')
+    edit(skadi, 'if on && sid_s2(b2, unit) { todo!("skadi2 S2 inspire"); }',
+         """if on && sid_s2(b2, unit) {
+                let atk = b2.units[unit].s().atk * s3_atk;
+                let def = b2.units[unit].s().def * s2_def;
+                for &a in &allies {
+                    if a != unit { inspire(b2, a, atk, unit, false); inspire(b2, a, def, unit, true); }
+                }
+            }""")
+    # The local Victoria controller switches Jessica to S1 on some boards.
+    # The shield already implements its duration extension and adjacent DEF aura.
+    supports = "sim/content/kits/batch_a/supports.rs"
+    edit(supports, 'if sid.as_deref() != Some(S3) { todo!("jesca2 skill {:?}", sid); }',
+         'if !matches!(sid.as_deref(), Some(JESCA_S1) | Some(S3)) { todo!("jesca2 skill {:?}", sid); }')
+    edit(supports, """let skill = select_spec(b, u, None, vec![(S3, s3)]);
+    let s1_ext = num(b1.get("duration"), 0.0);""",
+         """let s1 = SkillSpec { kind: Some("toggle".into()), trigger_rule: Some("SP_FULL".into()),
+        mods: Some(vec![("atkPct".into(), num(b1.get("atk"), 0.0)), ("defPct".into(), num(b1.get("def"), 0.0))]),
+        ..Default::default() };
+    let skill = select_spec(b, u, None, vec![(JESCA_S1, s1), (S3, s3)]);
+    let s1_ext = num(b1.get("duration"), 0.0);""")
     edit("sim/content/kits/mod.rs", '"char_4152_morphs" => morphs::morphs(b, u),',
          '"char_4152_morphs" => morphs::morphs(b, u),\n        "char_1035_wisdel" => wisdel::wisdel(b, u),')
     edit("sim/ai.rs", "    let prof: &Profile = owned.as_ref().unwrap_or(prof);",
@@ -131,22 +174,26 @@ mod coop_tests;""")
         edit("coop.rs", candidates[0], f"let k = {selector}.unwrap_or_else(|| {call});")
 
     # Keep the upstream four-band random pool when the extension is not selected.
-    edit("coop.rs", "fn band_draft(c: &mut Coop) -> Vec<Value> {",
-         """fn band_draft(c: &mut Coop) -> Vec<Value> {
-    draft_selected(c, crate::guards::enabled())
+    # v0.3.1 also accepts an explicit four-seat rotation. Keep it independent
+    # of the automatic lineup, and keep its default base at four entries.
+    edit("coop.rs", "|| PORTED_BANDS.iter().map(|s| s.to_string()).collect()",
+         "|| crate::guards::ORIGINAL.iter().map(|s| s.to_string()).collect()")
+    draft = "fn band_draft(c: &mut Coop, dup: Option<&[String]>) -> Vec<Value> {"
+    edit("coop.rs", draft, draft + """
+    draft_impl(c, crate::guards::enabled() && dup.is_none(), dup)
 }
-pub(crate) fn draft_selected(c: &mut Coop, guards: bool) -> Vec<Value> {""")
+pub(crate) fn draft_selected(c: &mut Coop, guards: bool) -> Vec<Value> {
+    draft_impl(c, guards, None)
+}
+fn draft_impl(c: &mut Coop, guards: bool, dup: Option<&[String]>) -> Vec<Value> {""")
     edit("coop.rs", "filter(|b| PORTED_BANDS.contains(&b.as_str())).collect();",
          """filter(|b| {
-        if guards || coop_bands().is_some() { PORTED_BANDS.contains(&b.as_str()) }
+        if guards || dup.is_some() || coop_bands().is_some() { PORTED_BANDS.contains(&b.as_str()) }
         else { crate::guards::ORIGINAL.contains(&b.as_str()) }
     }).collect();
     let requested = guards.then(|| crate::guards::requests(c.take(0), &offered));""")
-    edit("coop.rs", "let want = coop_bands().as_ref().and_then(|v| v.get(i).cloned());",
-         """let want = match &requested {
-            Some(names) => Some(names[i].clone()),
-            None => coop_bands().as_ref().and_then(|v| v.get(i).cloned()),
-        };""")
+    edit("coop.rs", "let want = match dup {",
+         "let want = match dup.or_else(|| requested.as_ref().map(|bands| bands.as_slice())) {")
     for file, spaces in [("env.rs", 8), ("coop.rs", 12)]:
         pad = " " * spaces
         anchor = pad + "g.dispatch(Hook::PrepStart, &mut ev);"
@@ -187,7 +234,8 @@ pub(crate) fn draft_selected(c: &mut Coop, guards: bool) -> Vec<Value> {""")
         (dest / "src" / name).write_text(text, encoding="utf8")
     for name in ["guards.rs", "guard_tests.rs", "coop_modes.rs", "coop_tests.rs"]:
         shutil.copyfile(HERE / name, dest / "src" / name)
-    shutil.copyfile(HERE / "wisdel.rs", dest / "src/sim/content/kits/wisdel.rs")
+    for name in ["wisdel.rs", "coop_skills.rs"]:
+        shutil.copyfile(HERE / name, dest / "src/sim/content/kits" / name)
     roster(engine, dest, host)
     return dest
 
